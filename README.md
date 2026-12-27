@@ -12,14 +12,41 @@ emulator — so the car never has to come apart to iterate.
 
 ## Status
 
-| Component | State |
-|-----------|-------|
-| Kernel boot (ARMv7, R8A7778) to a shell | ✅ working |
-| Serial console (SCIF / `ttySC0`) | ✅ working |
-| Display — framebuffer console on the dash (R-Car DU + `simplefb`) | ✅ working |
-| SD config/data (FAT32 / `vfat`) | ✅ supported |
-| Touch (Cypress TrueTouch / `cyttsp4`, I²C) | 🟡 driver integrates + registers an input device; full operating-mode startup needs more emulator sysinfo modelling |
-| 360 / Around-View-Monitor + Android Auto video | ⬜ needs an emulated R-Car VIN capture + synthetic camera (and a VPU5HD decoder for AA) |
+All "working" items are validated in the [`qemu-clarion`](https://github.com/Lloir/qemu-clarion)
+emulator (R8A7778 board model); nothing has been flashed to a physical unit yet.
+
+### ✅ Working
+
+- **Kernel boot** — mainline Linux 6.6.63, ARMv7 / R8A7778, to a shell
+- **Serial console** — SCIF / `ttySC0` (regshift fix)
+- **Display** — framebuffer console on the 800×480 dash (R-Car DU + `simplefb`) + raw `/dev/fb0`
+- **Touch** — Cypress TrueTouch `cyttsp4` (TMA460, I²C): **full bring-up** — bootloader
+  handshake → sysinfo parse → operating mode → multitouch `ABS_MT` events on `/dev/input/event0`.
+  (Took an emulator I²C-controller fix: the `rcar-i2c` model was dropping the last byte of every
+  multi-byte read under Linux's `i2c-rcar` access pattern, corrupting the touch sysinfo.)
+- **Video capture surface** — V4L2 `/dev/video0` via the kernel `vivid` test driver, as a stand-in
+  input for building/validating the 360 UI in the emulator
+- **SD config/data** — FAT32 / `vfat`
+
+### 🟡 Semi-working / in progress
+
+- **360 / Around-View-Monitor** — the video *surface* works (`/dev/video0`); real camera input on
+  hardware will use `rcar-vin` (r8a7778 is in-tree) fed by the car's AVM ECU. The on-screen UI is an
+  HTML PoC (built separately) that will be hosted in a framebuffer webview over `/dev/fb0` with touch
+  and `<video>` from V4L2.
+- **Real-hardware flashing** — path fully reverse-engineered (flash via the stock *LeafSDTools*
+  "Write NAND → ALL OS", which has no checksum gate and preserves the bootloader; and the encrypted
+  `UPDATE.DAT` package cipher + per-region checksums are already cracked). Still **not bootable on
+  hardware**: the EBOOT→Linux handoff (how the stock bootloader enters the OS image) is not yet
+  implemented — likely a small chainload shim. See `docs/`.
+
+### ⬜ Not working / not started
+
+- **Android Auto** — needs the AA protocol stack **and** H.264 video decode (VPU5HD; no mainline
+  gen1 driver). The hardest gate; real-hardware only.
+- **Audio, Bluetooth**
+- **Boot on the real unit** — emulator-only so far
+- **Radio / GPS / CarPlay** — out of scope by design
 
 ## What it took (the interesting bits)
 
@@ -37,9 +64,11 @@ on the dash:
    (`patches/qemu-clarion`, env `QY8_DU_AUTOINIT=1`) simulates that bootloader DU
    programming so a `simplefb` node (`dts/qy8.dts`) renders `fbcon` on the dash.
 
-Touch adds device-tree support to the platform-data-only `cyttsp4` driver
-(`patches/kernel`) and a Cypress bootloader-heartbeat to the emulator
-(`patches/qemu-clarion`, env `QY8_TTSP_HB=1`).
+Touch took four pieces: device-tree support for the platform-data-only `cyttsp4` driver
+(`patches/kernel`), a Cypress bootloader-heartbeat in the emulator (`patches/qemu-clarion`, env
+`QY8_TTSP_HB=1`), a fix to the emulator's `rcar-i2c` controller that was dropping the final byte of
+multi-byte reads (it had been tuned for WinCE, not Linux's `i2c-rcar`), and matching the emulator's
+Gen4 touch-report layout to what `cyttsp4` parses — after which taps arrive as `ABS_MT` events.
 
 ## Layout
 

@@ -1,5 +1,5 @@
---- a/drivers/tty/serial/sh-sci.c	2024-11-22 14:38:37.000000000 +0000
-+++ b/drivers/tty/serial/sh-sci.c	2026-12-27 09:52:38.837830442 +0000
+--- a/drivers/tty/serial/sh-sci.c
++++ b/drivers/tty/serial/sh-sci.c
 @@ -3013,6 +3013,12 @@
  			port->regshift = 1;
  	}
@@ -13,8 +13,8 @@
  	/*
  	 * The UART port needs an IRQ value, so we peg this to the RX IRQ
  	 * for the multi-IRQ ports, which is where we are primarily
---- a/drivers/input/touchscreen/cyttsp4_i2c.c	2024-11-22 14:38:37.000000000 +0000
-+++ b/drivers/input/touchscreen/cyttsp4_i2c.c	2026-12-27 10:42:50.836859020 +0000
+--- a/drivers/input/touchscreen/cyttsp4_i2c.c
++++ b/drivers/input/touchscreen/cyttsp4_i2c.c
 @@ -12,12 +12,22 @@
   * Copyright (C) 2013 Cypress Semiconductor
   *
@@ -154,8 +154,8 @@
  MODULE_DESCRIPTION("Cypress TrueTouch(R) Standard Product (TTSP) I2C driver");
  MODULE_AUTHOR("Cypress");
 +MODULE_ALIAS("i2c:cyttsp4");
---- a/drivers/input/touchscreen/cyttsp4_core.c	2024-11-22 14:38:37.000000000 +0000
-+++ b/drivers/input/touchscreen/cyttsp4_core.c	2026-12-27 10:58:16.480627840 +0000
+--- a/drivers/input/touchscreen/cyttsp4_core.c
++++ b/drivers/input/touchscreen/cyttsp4_core.c
 @@ -241,9 +241,13 @@
  	mfgid_sz = si->si_ptrs.cydata->mfgid_sz;
  	calc_mfgid_sz = si->si_ofs.cydata_size - sizeof(struct cyttsp4_cydata);

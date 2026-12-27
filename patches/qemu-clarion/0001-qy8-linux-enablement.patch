@@ -71,8 +71,50 @@ index 3884754..d357d7a 100644
  }
  
  static void clarion_du_realize(DeviceState *dev, Error **errp)
+diff --git a/hw/i2c/rcar_i2c.c b/hw/i2c/rcar_i2c.c
+index d4e9728..c86cb4d 100644
+--- a/hw/i2c/rcar_i2c.c
++++ b/hw/i2c/rcar_i2c.c
+@@ -145,7 +145,8 @@ static void rcar_i2c_step(RCarI2CState *s)
+         REG(s, ICMSR) |= MDR;
+         if (mcr & FSB) {
+             i2c_nack(s->bus);
+-            rcar_i2c_stop(s);
++            /* Keep MDR visible on its own: Linux checks MST before MDR. */
++            s->rx_stop_pending = true;
+         }
+         break;
+     }
+@@ -165,6 +166,11 @@ static uint64_t rcar_i2c_read(void *opaque, hwaddr addr, unsigned size)
+ 
+     switch (addr) {
+     case ICRXTX:
++        if (s->rx_stop_pending) {
++            s->rx_stop_pending = false;
++            rcar_i2c_stop(s);
++            rcar_i2c_update_irq(s);
++        }
+         return s->rx;
+     case ICSCR ... ICMAR:
+     case ICRXTX + 4 ... (RCAR_I2C_NREGS - 1) * 4:
+@@ -246,6 +252,7 @@ static void rcar_i2c_reset(DeviceState *dev)
+     s->phase = RCAR_I2C_IDLE;
+     s->start_req = false;
+     s->tx_full = false;
++    s->rx_stop_pending = false;
+     s->rx = 0;
+     rcar_i2c_update_irq(s);
+ }
+@@ -272,6 +279,7 @@ static const VMStateDescription vmstate_rcar_i2c = {
+         VMSTATE_UINT32(phase, RCarI2CState),
+         VMSTATE_BOOL(start_req, RCarI2CState),
+         VMSTATE_BOOL(tx_full, RCarI2CState),
++        VMSTATE_BOOL(rx_stop_pending, RCarI2CState),
+         VMSTATE_UINT8(rx, RCarI2CState),
+         VMSTATE_TIMER_PTR(timer, RCarI2CState),
+         VMSTATE_END_OF_LIST()
 diff --git a/hw/input/cypress_ttsp.c b/hw/input/cypress_ttsp.c
-index 5cc047f..d38ac0c 100644
+index 5cc047f..250b6cf 100644
 --- a/hw/input/cypress_ttsp.c
 +++ b/hw/input/cypress_ttsp.c
 @@ -86,6 +86,7 @@ struct CypressTTSPState {
@@ -83,7 +125,25 @@ index 5cc047f..d38ac0c 100644
      QEMUTimer *pulse_timer;
      QEMUTimer *act_timer;
      QemuInputHandlerState *input;
-@@ -219,6 +220,9 @@ static void ttsp_act(void *opaque)
+@@ -187,11 +188,12 @@ static void ttsp_build_sysinfo(CypressTTSPState *s)
+     r[G4_OPCFG + 7] = G4_MAX_TCH;
+     r[G4_OPCFG + 8] = G4_TCH_REC;
+     /* {loc, size}: x, y, p, t, e, o, w */
+-    r[G4_OPCFG + 9] = 0;   r[G4_OPCFG + 10] = 2;
+-    r[G4_OPCFG + 11] = 2;  r[G4_OPCFG + 12] = 2;
+-    r[G4_OPCFG + 13] = 4;  r[G4_OPCFG + 14] = 1;
+-    r[G4_OPCFG + 15] = 5;  r[G4_OPCFG + 16] = 1;
+-    r[G4_OPCFG + 17] = 5;  r[G4_OPCFG + 18] = 1;
++    r[G4_OPCFG + 9] = 0;   r[G4_OPCFG + 10] = 16;
++    r[G4_OPCFG + 11] = 2;  r[G4_OPCFG + 12] = 16;
++    r[G4_OPCFG + 13] = 4;  r[G4_OPCFG + 14] = 8;
++    /* Touch ID and event ID are separate nibbles in byte 5. */
++    r[G4_OPCFG + 15] = 5;  r[G4_OPCFG + 16] = 4;
++    r[G4_OPCFG + 17] = 0x85; r[G4_OPCFG + 18] = 4;
+     r[G4_OPCFG + 19] = 6;  r[G4_OPCFG + 20] = 1;
+     r[G4_OPCFG + 21] = 7;  r[G4_OPCFG + 22] = 1;
+ }
+@@ -219,6 +221,9 @@ static void ttsp_act(void *opaque)
      case ACT_BL_READY:
          s->mode = TTSP_BL;
          memset(s->bl_resp, 0, sizeof(s->bl_resp));
@@ -93,7 +153,24 @@ index 5cc047f..d38ac0c 100644
          break;
      case ACT_APP_READY:
          ttsp_set_mode(s, TTSP_SYSINFO, 0);
-@@ -574,6 +578,7 @@ static void ttsp_realize(DeviceState *dev, Error **errp)
+@@ -447,6 +452,8 @@ static uint8_t ttsp_recv(I2CSlave *i2c)
+     CypressTTSPState *s = CYPRESS_TTSP(i2c);
+     uint8_t off = s->off++;
+ 
++    if (s->mode == TTSP_SYSINFO && off >= 0x0c && off <= 0x0f) {
++    }
+     if (s->mode == TTSP_BL) {
+         return off < sizeof(s->bl_resp) ? s->bl_resp[off] : 0;
+     }
+@@ -474,6 +481,7 @@ static void ttsp_report(CypressTTSPState *s, int event)
+     uint8_t *rec;
+ 
+     if (s->gen4) {
++        r[G4_REP] = G4_TCH_REC;
+         r[G4_REP + 1] = 0;
+         r[G4_TT_STAT] = 1;
+         rec = r + G4_TT_STAT + 1;
+@@ -574,6 +582,7 @@ static void ttsp_realize(DeviceState *dev, Error **errp)
      s->pulse_timer = timer_new_ns(QEMU_CLOCK_VIRTUAL, ttsp_pulse_end, s);
      s->act_timer = timer_new_ns(QEMU_CLOCK_VIRTUAL, ttsp_act, s);
      s->input = qemu_input_handler_register(dev, &ttsp_input_handler);
@@ -101,3 +178,15 @@ index 5cc047f..d38ac0c 100644
  }
  
  static void ttsp_init(Object *obj)
+diff --git a/include/hw/i2c/rcar_i2c.h b/include/hw/i2c/rcar_i2c.h
+index 050e513..a53a25b 100644
+--- a/include/hw/i2c/rcar_i2c.h
++++ b/include/hw/i2c/rcar_i2c.h
+@@ -35,6 +35,7 @@ struct RCarI2CState {
+     uint32_t phase;             /* RCarI2CPhase */
+     bool start_req;             /* ESG written while the bus was idle */
+     bool tx_full;               /* ICRXTX holds a byte not yet shifted out */
++    bool rx_stop_pending;       /* FSB stop after guest consumes final byte */
+     uint8_t rx;
+ };
+ 
