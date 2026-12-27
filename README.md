@@ -32,6 +32,10 @@ emulator (R8A7778 board model); nothing has been flashed to a physical unit yet.
   `btusb`; BlueZ userspace runs and registers a controller. (Binding the QY8's *actual* BT chip is a
   hardware-ID step.)
 - **SD config/data** — FAT32 / `vfat`
+- **Real-hardware boot path — mainline Linux boots via the *unmodified stock WinCE EBOOT*** (validated
+  in the emulator, end-to-end). The stock bootloader loads a hijacked NK2 region, verifies its `SUM4`
+  checksum, and jumps straight into `zImage` → `Booting Linux … Machine model: bockw … console [ttySC0]`.
+  No bootloader replacement; flashable with the stock SD updater. See **Flashing** below + `docs/REALHW_BOOT_FLASH_PLAN.md`.
 
 ### 🟡 Semi-working / in progress
 
@@ -60,6 +64,42 @@ emulator (R8A7778 board model); nothing has been flashed to a physical unit yet.
 - **Audio** — no sound device modelled in the emulator
 - **Boot on the real unit** — emulator-only so far
 - **Radio / GPS / CarPlay** — out of scope by design
+
+## Flashing (real hardware)
+
+> ⚠️ Flashing is at your own risk. Keep your **stock NAND backup** (`nand_<prodid>_<serial>.bin`,
+> exactly as LeafSDTools dumps it) — that's your recovery image. "ALL OS" preserves the bootloader
+> (NAND blocks 0–2), so a bad OS flash is recoverable by reflashing the stock dump.
+
+**How the boot works (so the method makes sense):** the stock bootloader is a standard WinCE **EBOOT**.
+At power-on it copies the **NK2** region (NAND `0x1c0000`) verbatim to RAM `0x08000000`, verifies a
+**`SUM4`** checksum (a little-endian 32-bit word-sum, header at region `+0x80`: `SUM4` / sum `+0x84` /
+size `+0x88`), then — with **MMU and caches off** — jumps to the OS entry at `0x08001000`. We hijack
+that: put a tiny ARM **boot-shim** at the entry and a `zImage` (with **appended DTB**) right after it,
+inside the NK2 region, and fix the `SUM4`. EBOOT then launches Linux exactly as it would WinCE.
+
+**1. Build the flashable image** (offline — no device needed), starting from *your unit's own* stock
+NAND dump so the bootloader and every other region are preserved:
+- In the NK2 region (NAND `0x1c0000`): write `boot/shim/leaf-boot-shim.S` (assembled) at `+0x1000`
+  (over `nk.exe`'s entry), and `cat zImage boot.dtb` at `+0x4000`.
+- `boot.dtb` = the board DTB with `/chosen/bootargs` (e.g. `console=ttySC0,115200 …`).
+- Update the `SUM4` **size** (`region+0x88`) to cover shim+zImage+dtb, and recompute the `SUM4` **sum**
+  (`region+0x84`) incrementally: `new = orig − Σ(old words changed) + Σ(new words)` (mod 2³²).
+- Kernel must fit the NK2 region (`0x1c0000`→AUI `0xac0000` ≈ **9 MB**): use a slim config
+  (`patches/kernel/features.config` minus the heavy subsystems) with `CONFIG_ARM_APPENDED_DTB=y`.
+- Output a full 64 MiB `nand_<prodid>_<serial>.bin` named for your unit (LeafSDTools matches the name).
+
+**2. Flash on the unit** (via the stock SD updater, no JTAG):
+1. Copy `nand_<prodid>_<serial>.bin` to `\SystemSD\` on the SD card.
+2. Boot the unit into **LeafSDTools Update Mode**.
+3. **Write NAND → ALL OS → START.** (Writes blocks `0x3..0x1fc`; **skips the bootloader** → recoverable.)
+4. Reboot. EBOOT loads the hijacked NK2 and boots Linux.
+
+**3. Confirm / debug** (the unit has no accessible UART/JTAG): the init writes a boot log to the SD's
+FAT32 partition (`rootfs/leaf-sd-debug-init.sh` → `LEAF_BOOT.LOG` + full dmesg + heartbeat). Pull the
+SD and read it on any PC. If the SD stays empty, the failure was before Linux.
+
+**Recovery:** reflash your stock `nand_<prodid>_<serial>.bin` via **Write NAND → ALL OS**.
 
 ## What it took (the interesting bits)
 
