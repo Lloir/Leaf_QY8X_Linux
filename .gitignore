@@ -3,3 +3,4 @@
 *.bin
 !boot/*.dtb
 /tmp/
+/build/

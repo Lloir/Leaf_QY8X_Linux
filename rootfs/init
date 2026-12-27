@@ -1,10 +1,20 @@
 #!/bin/busybox sh
-export PATH=/bin:/sbin TERM=linux
+/bin/busybox mount -t devtmpfs dev /dev 2>/dev/null
+exec >/dev/console 2>&1 </dev/console
 /bin/busybox mount -t proc proc /proc
-/bin/busybox mount -t sysfs sysfs /sys
-/bin/busybox mount -t devtmpfs devtmpfs /dev 2>/dev/null
-echo "QY8 LINUX up: $(uname -srm)"
-/bin/busybox ls /dev/input 2>/dev/null && echo "INPUT-DEVS: $(ls /dev/input)"
-# log touch events in background
-( /bin/busybox cat /dev/input/event0 2>/dev/null | /bin/busybox od -An -tx1 | /bin/busybox sed 's/^/TOUCH-EV:/' ) &
-exec /bin/sh
+/bin/busybox mount -t sysfs sys /sys
+/bin/busybox --install -s /bin 2>/dev/null
+echo "=================================================="
+echo "  LEAF QY8252NF  -  mainline Linux booted via stock EBOOT"
+/bin/busybox uname -a
+/bin/busybox grep -E 'model|Hardware' /proc/cpuinfo
+# write a boot log to the SD FAT32 (real-HW debug: read it on any PC)
+mkdir -p /sd
+for d in /dev/mmcblk0p1 /dev/mmcblk1p1 /dev/mmcblk0 /dev/sda1 /dev/sda; do
+  /bin/busybox mount -t vfat "$d" /sd 2>/dev/null && { echo "  SD mounted: $d"; break; }
+done
+{ echo "==== LEAF-LINUX BOOT $(/bin/busybox uname -a)"; echo "uptime $(/bin/busybox cat /proc/uptime)"; /bin/busybox dmesg; } >> /sd/LEAF_BOOT.LOG 2>&1
+/bin/busybox sync
+echo "  LEAF-LINUX-USERSPACE-OK"
+echo "=================================================="
+while true; do /bin/busybox sleep 3600; done

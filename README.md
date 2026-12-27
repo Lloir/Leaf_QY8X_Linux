@@ -126,24 +126,39 @@ Gen4 touch-report layout to what `cyttsp4` parses — after which taps arrive as
 ## Layout
 
 ```
+QUICKSTART.md          >>> START HERE: clean checkout -> flashable image, step by step
+kernel/qy8_linux.config the exact validated kernel config
+scripts/01-build-kernel.sh   build slim zImage + embedded initramfs (in a container)
+scripts/02-build-shim.sh     assemble the 52-byte EBOOT boot shim
+scripts/03-pack-nand.sh      pack kernel+shim into a COPY of your stock NAND dump
+scripts/04-fix-sum4.sh       fill the EBOOT SUM4 checksum -> flashable image
+scripts/lib/pack_nk2.py      the NK2-region packer (does the real work)
+scripts/android-auto/        Android Auto (aasdk/openauto) build scripts
+boot/                  prebuilt zImage, appended/standalone DTBs, boot shim
 patches/kernel/        mainline 6.6.63 patches (SCIF regshift, cyttsp4 DT support)
 patches/qemu-clarion/  emulator patches (DU auto-init, SCIF regshift env, TTSP heartbeat)
-dts/qy8.dts            device tree (memory @0x40000000, SCIF console, simplefb, touch)
-rootfs/                initramfs init script + how to build a static ARM busybox
-scripts/               kbuild.sh (kernel build), boot.sh, make-initramfs.sh
-boot/                  prebuilt zImage, DTBs, initramfs (ready to boot)
-docs/                  boot recipe, root-cause write-ups, project plan
+patches/aasdk/         Android Auto SSL/hotplug fixes
+rootfs/                initramfs init (mounts SD, writes LEAF_BOOT.LOG) + busybox notes
+dts/qy8.dts            device tree source (memory, SCIF console, simplefb, touch, USB)
+docs/                  boot recipe, flash plan, Android Auto, root-cause write-ups
 images/                screenshots
 ```
 
 ## Quick start
 
+**→ Follow [`QUICKSTART.md`](QUICKSTART.md)** for the full, reproducible path from a
+clean checkout to a flashable image. In short:
+
 ```sh
-# 1) build & patch qemu-clarion  (apply patches/qemu-clarion/*.patch, then meson/ninja)
-# 2) (optional) rebuild the kernel: see scripts/kbuild.sh + apply patches/kernel/*.patch
-# 3) boot it:
-QC=/path/to/qemu-clarion ./scripts/boot.sh
+scripts/01-build-kernel.sh                         # build the kernel
+scripts/02-build-shim.sh                           # build the boot shim
+scripts/03-pack-nand.sh  /path/to/stock-nand.bin   # pack into a copy of your NAND
+QEMU=/path/to/qemu-clarion  scripts/04-fix-sum4.sh # checksum -> build/nand-linux.bin
+# then flash build/nand-linux.bin with LeafSDTools -> Write NAND -> ALL OS
 ```
+
+You supply your own `stock-nand.bin` (dump it from your unit — it's also your
+recovery backup). No proprietary firmware is distributed in this repo.
 
 ## Goal
 
