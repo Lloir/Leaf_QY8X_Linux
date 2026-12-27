@@ -105,3 +105,29 @@ dev vehicle for the kernel/drivers; this plan is for the eventual real-HW deploy
   actual OEMLaunch (get entry + any regs, though shim can be state-robust); (3) build NK2 payload: ECEC-wrap
   (licence-work tooling) a decompressed image whose ROMHDR launch entry = the Linux shim; (4) flash via
   LeafSDTools ALL-OS; (5) SD-debug (rootfs/leaf-sd-debug-init.sh) confirms boot. This is the hardest phase.
+
+## ★ BOOT HANDOFF FULLY RESOLVED (2026-12-27) — via correct link base 0x97c00000
+EBOOT is linked at VA **0x97c00000** (mapped to physical 0x0 = eboot_ram_base0.bin). Disassemble the
+dump at base 0x97c00000; data/string refs 0x97c0xxxx -> dump offset xxxx.
+
+OEMLaunch @ VA 0x97c07280 (prints EBOOTCFG dwLaunchAddr/dwPhysStart/... then launches):
+- raw launch addr = [sp,#0x40]; if 0 -> defaults to **0x80000000|0x1000 = 0x80001000**.
+- converts it via FUN_0x97c19c40 (VA->PA: for 0x80000000..0xc0000000 clears bit29 then walks a VA->PA
+  table @0x97c119f4) -> **physical** addr in DDR0 (0x80001000 -> phys 0x08001000).
+- calls launch helper FUN_0x97c11e14 with r0 = physical entry.
+
+Launch helper 0x97c11e14: D-cache clean+invalidate by set/way; dsb/isb; **SCTLR &= ~(MMU|Icache|Dcache)
+(bits 0,12,2)**; invalidate I-cache (c7,c5,0) + TLB (c8,c7,0); then **mov pc, r0** -> OS ENTRY.
+=> OS is entered: **MMU OFF, I-cache OFF, D-cache OFF, caches/TLB clean, at the PHYSICAL entry in DDR0**.
+This is an IDEAL Linux zImage entry state — the shim needs no cache/MMU teardown.
+
+NK2 load: EBOOT copies NorFlash NK2 -> DDR0 physical **0x08000000** (ECEC@0x08000040 mirrors NAND 0x40),
+processes it, extracts the ROMHDR launch addr, calls OEMLaunch. Default entry if launch=0 -> phys 0x08001000.
+
+### => Linux payload design (now concrete)
+- Build NK2 whose decompressed/loaded image sits at DDR0 0x08000000, with the boot-shim at a known phys
+  offset (e.g. 0x08001000) and ROMHDR launch -> that (or 0 to use the 0x08001000 default).
+- Shim (MMU/caches already off): set r0=0, r1=machine-id (or ~0 w/ DT), r2=DTB phys, b zImage. Place
+  zImage + DTB at other DDR0 phys offsets (outside the shim); zImage self-relocates/decompresses.
+- Remaining: the exact NK2 container EBOOT accepts (ECEC/NKOK/SUM4 + ROMHDR) + whether sections are
+  compressed -> trace OEMLaunch's caller (NK2 loader/ROMHDR parse); reuse licence-work ECEC tooling.
