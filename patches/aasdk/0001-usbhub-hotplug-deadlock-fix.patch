@@ -1,0 +1,19 @@
+From: Leaf QY8 Linux port
+Subject: [PATCH] aasdk: don't open the pre-switch device under HOTPLUG_ENUMERATE
+
+USBHub registered its hotplug callback with LIBUSB_HOTPLUG_ENUMERATE, so at
+startup it calls handleDevice() for devices already present -- including the
+phone that ConnectedAccessoriesEnumerator is concurrently opening to issue the
+AOAP accessory switch. The hub's libusb open() of that same device blocks (seen
+on emulated/virtual USB), and because handleDevice runs on a serialized strand,
+the whole hub deadlocks: the switched-to accessory (18d1:2d01) device that
+arrives afterwards is never processed, so the Android Auto session never starts.
+
+Drop ENUMERATE: let ConnectedAccessoriesEnumerator handle the already-present
+device at startup, and have the hub react only to the fresh accessory ARRIVAL.
+
+--- a/src/USB/USBHub.cpp
++++ b/src/USB/USBHub.cpp
+@@
+-            hotplugHandle_ = usbWrapper_.hotplugRegisterCallback(LIBUSB_HOTPLUG_EVENT_DEVICE_ARRIVED, LIBUSB_HOTPLUG_ENUMERATE, LIBUSB_HOTPLUG_MATCH_ANY, LIBUSB_HOTPLUG_MATCH_ANY,
++            hotplugHandle_ = usbWrapper_.hotplugRegisterCallback(LIBUSB_HOTPLUG_EVENT_DEVICE_ARRIVED, static_cast<libusb_hotplug_flag>(0), LIBUSB_HOTPLUG_MATCH_ANY, LIBUSB_HOTPLUG_MATCH_ANY,

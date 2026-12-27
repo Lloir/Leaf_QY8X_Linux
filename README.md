@@ -26,25 +26,37 @@ emulator (R8A7778 board model); nothing has been flashed to a physical unit yet.
   multi-byte read under Linux's `i2c-rcar` access pattern, corrupting the touch sysinfo.)
 - **Video capture surface** — V4L2 `/dev/video0` via the kernel `vivid` test driver, as a stand-in
   input for building/validating the 360 UI in the emulator
+- **USB host** — R-Car EHCI + OHCI (`generic-ehci`/`generic-ohci`), root hubs + mass-storage +
+  `usb-host` passthrough all work
+- **Bluetooth (kernel stack)** — `BT` core + L2CAP/SCO/HCI, RFCOMM/BNEP/HIDP, `hci_vhci`, `hci_uart`,
+  `btusb`; BlueZ userspace runs and registers a controller. (Binding the QY8's *actual* BT chip is a
+  hardware-ID step.)
 - **SD config/data** — FAT32 / `vfat`
 
 ### 🟡 Semi-working / in progress
 
+- **Android Auto (wired / AOAP)** — the full open-source head-unit stack (**aasdk + openauto**) is
+  built for armhf and runs on the dash. With a real phone passed through, it does the complete
+  handshake: **AOAP accessory switch → SSL → service discovery → audio / media / input / sensor /
+  video channels → video focus → "start indication."** What it does **not** get is the video stream:
+  a modern phone (tested: Pixel 10) completes the session but then **declines to send video to an
+  uncertified head unit** — the known Android-Auto head-unit-certification wall that affects the
+  open-source stack on recent Android, **independent of hardware**. Fixed a genuine upstream bug along
+  the way (aasdk `USBHub` deadlocking under `LIBUSB_HOTPLUG_ENUMERATE`; see
+  `patches/aasdk/`). Decode/render software paths (`gstreamer avdec_h264`, `linuxfb`) are in place for
+  if/when frames flow. See `docs/ANDROID_AUTO.md`.
 - **360 / Around-View-Monitor** — the video *surface* works (`/dev/video0`); real camera input on
-  hardware will use `rcar-vin` (r8a7778 is in-tree) fed by the car's AVM ECU. The on-screen UI is an
-  HTML PoC (built separately) that will be hosted in a framebuffer webview over `/dev/fb0` with touch
-  and `<video>` from V4L2.
+  hardware will use `rcar-vin` (r8a7778 is in-tree) fed by the car's AVM ECU.
 - **Real-hardware flashing** — path fully reverse-engineered (flash via the stock *LeafSDTools*
   "Write NAND → ALL OS", which has no checksum gate and preserves the bootloader; and the encrypted
   `UPDATE.DAT` package cipher + per-region checksums are already cracked). Still **not bootable on
   hardware**: the EBOOT→Linux handoff (how the stock bootloader enters the OS image) is not yet
-  implemented — likely a small chainload shim. See `docs/`.
+  implemented — likely a small chainload shim. See `docs/REALHW_BOOT_FLASH_PLAN.md`.
 
 ### ⬜ Not working / not started
 
-- **Android Auto** — needs the AA protocol stack **and** H.264 video decode (VPU5HD; no mainline
-  gen1 driver). The hardest gate; real-hardware only.
-- **Audio, Bluetooth**
+- **Android Auto video** — blocked by the head-unit certification wall above (not a hardware fix)
+- **Audio** — no sound device modelled in the emulator
 - **Boot on the real unit** — emulator-only so far
 - **Radio / GPS / CarPlay** — out of scope by design
 
