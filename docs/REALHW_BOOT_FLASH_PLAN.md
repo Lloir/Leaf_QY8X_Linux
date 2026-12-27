@@ -68,3 +68,22 @@ PRGUpdate.exe, stock NAND). Keep the repo firmware-free (same rule as Lloir/Leaf
 ## Status
 Boot/flash architecture mapped (read-only, originals untouched). Emulator (qemu-clarion) remains the
 dev vehicle for the kernel/drivers; this plan is for the eventual real-HW deployment. Nothing flashed.
+
+## Real-hardware debug via SD card (no UART/JTAG on the unit)
+Two levels of breadcrumbs so a flash attempt is diagnosable from a PC:
+1. **Chainload shim (pre-kernel):** before jumping to zImage, write stage-markers to fixed
+   SD raw sectors (or a reserved NAND area) — "shim entered", "DT set", "jumping to kernel".
+   This catches failures that happen before Linux can mount anything.
+2. **Linux init:** `rootfs/leaf-sd-debug-init.sh` — mounts the SD FAT32 and writes
+   `LEAF_BOOT.LOG` (version, cmdline, cpu, partitions, full dmesg) + a `LEAF_HEARTBEAT.LOG`.
+   If Linux boots at all, the SD tells you exactly how far it got; if the SD stays empty,
+   the failure was before Linux (→ read the shim markers).
+
+## Boot handoff status (EBOOT, from NAND RE)
+Stock bootloader = standard WinCE **EBOOT** (BL14XMNI.102): loads the OS image from the NAND
+NK region, validates it (NKOK + ECEC header + SUM4 checksums — format already cracked during the
+licence work), and `OEMLaunch(dwImageStart, dwImageLength, dwLaunchAddr, pRomHdr)`. It explicitly
+rejects raw `.nb0`. To boot Linux via a leafsdtools flash: wrap a small ARM Linux-boot shim +
+`zImage` + DTB into the NK-region format (correct ECEC/NKOK/SUM4), launch addr = shim entry;
+the shim sets up r0/r1/r2 (+ DTB) and jumps to zImage. Remaining RE: EBOOT's exact NK load
+(decompress? load address) via disassembly of its NK-load / OEMLaunch path.
