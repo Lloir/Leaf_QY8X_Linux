@@ -207,3 +207,24 @@ Key facts (all confirmed):
 SPACE: NK2 region 0x1c0000..AUI 0xac0000 = 0x900000 (9MB) before the nav region. A minimal zImage must
 fit in ~9MB (use a slim kernel config), OR place zImage in a spare NAND region and have the shim copy it
 (NorFlash is readable by EBOOT; shim can memcpy). First emulator target: slim zImage in-region.
+
+## ★★★★★ LINUX BOOTS VIA STOCK EBOOT (2026-12-27) — END-TO-END VALIDATED IN EMULATOR
+Mainline Linux 6.6.63 boots through the UNMODIFIED stock WinCE EBOOT. Serial:
+  #BL60 : 55  ->  [0.0] Booting Linux on physical CPU 0x0 / Linux version 6.6.63 /
+  OF: fdt: Machine model: bockw / console [ttySC0] enabled / (panic: no rootfs - expected).
+Chain: EBOOT loads hijacked NK2 -> verifies SUM4 (ok) -> jumps MMU/caches-off to 0x08001000 (shim)
+  -> shim sets r0=0,r1=~0,r2=0,bx 0x08004000 -> zImage (appended DTB) decompresses -> Linux.
+
+### Working recipe (validated)
+- Slim kernel: disable BT/USB/MEDIA/SND/MMC/SCSI/DRM etc so zImage+dtb+shim < ~9MB (NK2 region
+  0x1c0000..AUI 0xac0000 = 0x900000). CONFIG_ARM_APPENDED_DTB=y. zImage-slim = 8.6MB.
+- Append dtb: `cat zImage-slim boot.dtb > zImage-slim-dtb` (boot.dtb has /chosen/bootargs
+  "console=ttySC0,115200 ...", dtc-merged). Appended-dtb avoids the decompression-overwrite that a
+  separately-placed dtb hit.
+- Shim (mk/shim.S, 52B): SVC, dsb/isb, r0=0 r1=~0 r2=0, bx 0x08004000. Entered MMU/caches OFF by EBOOT.
+- Assemble NK2 region (NAND 0x1c0000): shim@+0x1000 (nk.exe entry), zImage-slim-dtb@+0x4000, set
+  SUM4 size@+0x88 to region extent, SUM4 sum@+0x84 = the LE word-sum (emulator prints C=..; for offline
+  use incremental formula over edited words). Full 64MiB NAND = leaf-linux-wip/nk_linux_bootable.bin.
+- Flash via LeafSDTools ALL-OS (keeps bootloader). On real HW: EBOOT boots this -> Linux.
+REMAINING for a usable unit: embed/attach a rootfs (so no panic) + nail offline SUM4 (no emulator) +
+re-add drivers (shim-copy-from-spare-region if the full kernel exceeds ~9MB).
