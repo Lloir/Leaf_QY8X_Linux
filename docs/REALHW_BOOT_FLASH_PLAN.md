@@ -69,21 +69,23 @@ PRGUpdate.exe, stock NAND). Keep the repo firmware-free (same rule as Lloir/Leaf
 Boot/flash architecture mapped (read-only, originals untouched). Emulator (qemu-clarion) remains the
 dev vehicle for the kernel/drivers; this plan is for the eventual real-HW deployment. Nothing flashed.
 
-## Real-hardware debug via SD card (no UART/JTAG on the unit)
-Two levels of breadcrumbs so a flash attempt is diagnosable from a PC:
-1. **Chainload shim (pre-kernel):** before jumping to zImage, write stage-markers to fixed
-   SD raw sectors (or a reserved NAND area) — "shim entered", "DT set", "jumping to kernel".
-   This catches failures that happen before Linux can mount anything.
-2. **Linux init:** `rootfs/leaf-sd-debug-init.sh` — mounts the SD FAT32 and writes
-   `LEAF_BOOT.LOG` (version, cmdline, cpu, partitions, full dmesg) + a `LEAF_HEARTBEAT.LOG`.
-   If Linux boots at all, the SD tells you exactly how far it got; if the SD stays empty,
-   the failure was before Linux (→ read the shim markers).
-
-## Boot handoff status (EBOOT, from NAND RE)
-Stock bootloader = standard WinCE **EBOOT** (BL14XMNI.102): loads the OS image from the NAND
-NK region, validates it (NKOK + ECEC header + SUM4 checksums — format already cracked during the
-licence work), and `OEMLaunch(dwImageStart, dwImageLength, dwLaunchAddr, pRomHdr)`. It explicitly
-rejects raw `.nb0`. To boot Linux via a leafsdtools flash: wrap a small ARM Linux-boot shim +
-`zImage` + DTB into the NK-region format (correct ECEC/NKOK/SUM4), launch addr = shim entry;
-the shim sets up r0/r1/r2 (+ DTB) and jumps to zImage. Remaining RE: EBOOT's exact NK load
-(decompress? load address) via disassembly of its NK-load / OEMLaunch path.
+## EBOOT dynamic RE progress (2026-12-27)
+- EBOOT = standard WinCE EBOOT, runs at **base 0x0** (reset vec 0xea0003fe = b 0x1000; code 0x0..0x16xxx).
+  Confirmed by qemu exec trace of the stock boot.
+- Boot path (serial): NORM(EVA)>> -> #BL10..#BL18,#BL60 -> "NK2 Header Not Match NorFlash & System SD"
+  -> selects **NK2 Load NorFlash Only** (G218ENNI.150). So the launched OS = NorFlash NK2.
+- Captured the LIVE decompressed EBOOT from guest RAM: QMP `pmemsave 0 0x40000 eboot_ram.bin` ~15s into
+  boot -> leaf-linux-wip/eboot_ram_base0.bin (256KB ARM code; strings "Jumping to image"@0x2106,
+  "OEMLaunch"@0x2254, "dwLaunch"@0x2194, "BL14XMNI"@0x20). Disassemble at BASE=0x0.
+- WALL: OEMLaunch/the OS jump is NOT string-referenced in the flash-boot path (those printfs are the
+  Ethernet-download path), and the code uses base-register addressing (no absolute literal ptrs to the
+  strings) -> locating the exact launch addr + r0/r1/r2 + MMU state needs function-level ARM RE, not
+  string anchors. Full `-d exec` tracing is too voluminous (8.9GB) to reach the launch.
+- NEXT RE options: (a) decompress + parse the NorFlash NK2 region (ECEC/NKOK/SUM4 format from the licence
+  work) to get the WinCE NK image structure + entry; (b) pmemsave DDR (0x08000000/0x40000000) AFTER NK
+  load to find the NK2 RAM load address + compare vs NorFlash to confirm decompression; (c) gdb-stub
+  hardware-breakpoint the first fetch in the NK RAM range to capture dwLaunchAddr + regs.
+- KEY SIMPLIFICATION: the Linux shim can be robust to EBOOT's inherited CPU state (it re-inits MMU/caches
+  + sets r0/r1/r2 itself), so we may only need (1) the NK2 region format EBOOT accepts, (2) the RAM load
+  address, (3) whether EBOOT jumps to the image start vs a header entry. Then: make a valid NK2 whose
+  entry is the shim -> shim boots zImage. Avoids needing EBOOT's exact launch-register trace.
