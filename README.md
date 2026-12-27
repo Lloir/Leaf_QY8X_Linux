@@ -39,9 +39,10 @@ emulator (R8A7778 board model); nothing has been flashed to a physical unit yet.
   built for armhf and runs on the dash. With a real phone passed through, it does the complete
   handshake: **AOAP accessory switch → SSL → service discovery → audio / media / input / sensor /
   video channels → video focus → "start indication."** What it does **not** get is the video stream:
-  a modern phone (tested: Pixel 10) completes the session but then **declines to send video to an
-  uncertified head unit** — the known Android-Auto head-unit-certification wall that affects the
-  open-source stack on recent Android, **independent of hardware**. Fixed a genuine upstream bug along
+  a modern phone (tested: Pixel 10) completes the whole session (SSL handshake **succeeds** — so
+  it is *not* a cert problem) but then sends **no video frames**. Leading suspect is the audio
+  services failing (no sound device → `AudioService open status: 1`), which can make AA withhold
+  video; cause still under investigation. Fixed a genuine upstream bug along
   the way (aasdk `USBHub` deadlocking under `LIBUSB_HOTPLUG_ENUMERATE`; see
   `patches/aasdk/`). Decode/render software paths (`gstreamer avdec_h264`, `linuxfb`) are in place for
   if/when frames flow. See `docs/ANDROID_AUTO.md`.
@@ -55,7 +56,7 @@ emulator (R8A7778 board model); nothing has been flashed to a physical unit yet.
 
 ### ⬜ Not working / not started
 
-- **Android Auto video** — blocked by the head-unit certification wall above (not a hardware fix)
+- **Android Auto video** — phone sends no frames after a *successful* session; cause under investigation (audio-service failure suspected, not certification)
 - **Audio** — no sound device modelled in the emulator
 - **Boot on the real unit** — emulator-only so far
 - **Radio / GPS / CarPlay** — out of scope by design

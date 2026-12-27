@@ -21,19 +21,21 @@ Phone → tower USB → qemu `-device usb-host` → emulated EHCI → guest libu
 4. **Audio + video focus** granted, driving-status (unrestricted) + night-mode sent
 5. **`VideoService start indication`** — the head unit is ready and asks the phone to project
 
-## The wall: no video stream
+## No video stream yet (cause under investigation — NOT certification)
 After "start indication," the phone sends **zero video frames** (`QtVideoOutput::write()` never fires).
-This is consistent across many clean sessions and is **not** an emulator artifact, an audio problem,
-or a decode/GPU problem (software decode `gstreamer avdec_h264` + `linuxfb` render are both in place).
-It is the modern **Android Auto head-unit certification** policy: recent Android completes the whole
-session with an open-source/uncertified head unit but declines to stream video to it. This affects the
-openauto/crankshaft stack on current Android **regardless of hardware** — so it would likely also not
-project on the real unit with a modern phone.
 
-### Options if AA video is required
-- An **older Android device / AA version** (pre-tightening) for testing/use
-- A **Google-certified** AA head-unit module instead of openauto
-- Use the screen for **CarPlay** or a custom UI, with AA **audio** only
+Importantly, this is **not** a certification/SSL problem: the TLS handshake *succeeds* and the entire
+session negotiates (service discovery, all channels, audio+video focus, start indication). A rejected
+head-unit cert would fail SSL *early*, long before any of that. So the cert is accepted.
+
+The leading suspect is the **audio services failing**: the emulator has no sound device, so
+`AudioService open` returns status 1 (FAIL) for the MEDIA/SPEECH/SYSTEM channels right as video should
+start, and some AA phones withhold video when the head unit's audio channels aren't functional. A
+`SND_DUMMY` kernel card was added but RtAudio still didn't open it, so this gate is **untested, not
+ruled out**. Other candidates: the video setup/config (`config index 3`, `setup status 2`) or the
+video-focus mode. Software decode (`gstreamer avdec_h264`) + `linuxfb` render are in place for when
+frames flow; there is no GPU in the emulator, so even once frames arrive, in-emulator video would be
+slow. This is still most cleanly validated on real hardware.
 
 ## Bug fixed upstream-style
 aasdk's `USBHub` registered its hotplug callback with `LIBUSB_HOTPLUG_ENUMERATE`, so at startup it
