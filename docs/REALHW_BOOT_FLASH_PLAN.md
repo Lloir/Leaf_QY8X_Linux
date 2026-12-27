@@ -159,3 +159,26 @@ the raw NorFlash bytes; it decompresses them.)
    raw SD stage-marker before jumping to zImage).
 BUILD TOOL TODO: `mkleafnk` packer (decompress stock NK2 -> inject shim+zImage+dtb -> recompress -> SUM4),
 then emulator-test (boot EBOOT with the candidate NK2 as NorFlash, confirm shim runs) before real flash.
+
+## NK2 container format pinned (2026-12-27)
+- NAND NK2 region @0x1c0040: **ECEC header + SUM4 checksum + COMPRESSED data**. Verified: NAND bytes
+  after the ECEC header ("SUM4"@0x1c0080 + sum words) differ ENTIRELY from the decompressed RAM code at
+  0x08001000 -> the on-NAND NK2 is compressed; EBOOT decompresses it to 0x08000000/0x08001000.
+- ECEC header fields: sig "ECEC"; +0x04,+0x08 = checksum + size (~0x24f0a0 = 2.4MB); then part id
+  "470-6259-47" + "GEURX-30-100-100". Compression = WinCE ROM format (LZX) — the licence tooling's
+  wince_rom_decompressor DEcompresses it; it is the LZX variant.
+- The decompressed NK header @0x08000000: reset vec 0xea0003fe, "TOC "@0x0c + pTOC, version, "ECEC"@0x40.
+  Decompressed executable image (entropy ~5.5). ddr0.bin = the full decompressed NK (reuse as the hijack base).
+
+### mkleafnk packer — the remaining engineering (one real hurdle)
+Need to emit a NorFlash NK2 = ECEC header + SUM4 + {image whose decompressed entry @0x08001000 is the shim
+and that carries zImage+DTB}. Two routes:
+  A) **Uncompressed WinCE ROM** — if EBOOT accepts an uncompressed/raw-flagged image (common for WinCE
+     EBOOT), build a minimal ROM/TOC with uncompressed sections (shim@0x1000, zImage, dtb) + ECEC header
+     (size/cksum) + SUM4. Avoids writing an LZX compressor. VERIFY acceptance in the emulator first.
+  B) **LZX compress** — write/port an LZX compressor matching WinCE's ECEC, or reuse any existing WinCE
+     ROM builder. Harder.
+Test harness: boot EBOOT in qemu-clarion with the candidate NK2 as NorFlash; the shim writes a raw SD
+stage-marker (and later boots zImage). Iterate in-emulator before any LeafSDTools flash. SUM4 + ECEC
+size/checksum reconciliation reuses the licence tooling (leaf-ru-tool go/: wordSum/SUM4 logic).
+STATUS: boot path 100% REd (handoff+layout+format+shim+recipe). Packer = next build phase.
