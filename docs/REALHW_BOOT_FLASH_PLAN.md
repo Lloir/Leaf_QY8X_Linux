@@ -182,3 +182,28 @@ Test harness: boot EBOOT in qemu-clarion with the candidate NK2 as NorFlash; the
 stage-marker (and later boots zImage). Iterate in-emulator before any LeafSDTools flash. SUM4 + ECEC
 size/checksum reconciliation reuses the licence tooling (leaf-ru-tool go/: wordSum/SUM4 logic).
 STATUS: boot path 100% REd (handoff+layout+format+shim+recipe). Packer = next build phase.
+
+## ★★★★ BOOT PATH EMPIRICALLY VALIDATED IN EMULATOR (2026-12-27) — my code boots via stock EBOOT
+PROVEN end-to-end: patched the stock NK2's nk.exe entry with a marker shim and booted it through the
+real EBOOT in qemu-clarion. Result: shim ran (`0xDEADBEEF` written to 0x08f00000), no "Flash error".
+
+Key facts (all confirmed):
+- NK2 region = NAND 0x1c0000, copied VERBATIM to RAM 0x08000000 (no outer compression). Entry = nk.exe
+  @ VBase 0x88000000 / entry RVA 0x1000 => phys 0x08001000 (uncompressed XIP code — directly patchable
+  at NAND 0x1c1000).
+- EBOOT verifies a checksum before launch: serial `#Read Size=7FAD90, Sum(F=<stored> : C=<computed>)`;
+  mismatch -> `[ERROR]N1-00000202` -> "Flash error". Stored field = **"SUM4"@0x1c0080** + sum@0x1c0084
+  (LE) + size@0x1c0088 (0x7FAD90).
+- **SUM4 = 32-bit little-endian WORD SUM.** Update offline & incrementally for any edit:
+  `new_sum = orig_sum - sum(old 32-bit words at edited offsets) + sum(new words)` (mod 2^32).
+  Verified == the emulator's computed value. No need to know the exact summed range for local edits.
+- EBOOT then copies the region to RAM and jumps MMU-off/caches-off to 0x08001000 (the patched entry).
+
+### mkleafnk build recipe (offline, no device needed to compute)
+1. In the NAND image: write the Linux boot-shim at NK2+0x1000 (NAND 0x1c1000) [overwrites nk.exe entry].
+2. Append zImage + DTB; set the shim's ZIMAGE/DTB addrs to their RAM phys (0x08000000 + region offset).
+3. Update size@0x1c0088 to cover shim+zImage+dtb; recompute SUM4@0x1c0084 incrementally over ALL edits.
+4. Full 64MiB NAND -> LeafSDTools "Write NAND ALL OS" (keeps bootloader). SD-debug confirms boot.
+SPACE: NK2 region 0x1c0000..AUI 0xac0000 = 0x900000 (9MB) before the nav region. A minimal zImage must
+fit in ~9MB (use a slim kernel config), OR place zImage in a spare NAND region and have the shim copy it
+(NorFlash is readable by EBOOT; shim can memcpy). First emulator target: slim zImage in-region.
