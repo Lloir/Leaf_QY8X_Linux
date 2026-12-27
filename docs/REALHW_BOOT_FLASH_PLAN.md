@@ -131,3 +131,31 @@ processes it, extracts the ROMHDR launch addr, calls OEMLaunch. Default entry if
   zImage + DTB at other DDR0 phys offsets (outside the shim); zImage self-relocates/decompresses.
 - Remaining: the exact NK2 container EBOOT accepts (ECEC/NKOK/SUM4 + ROMHDR) + whether sections are
   compressed -> trace OEMLaunch's caller (NK2 loader/ROMHDR parse); reuse licence-work ECEC tooling.
+
+## ★★★ COMPLETE BOOT PATH CRACKED (2026-12-27) — in-RAM NK layout confirmed
+DRAM dump (ddr0.bin @0x08000000) after EBOOT loads NK:
+- 0x08000000: NK image header — reset vec `fe0300ea`(b), "TOC "@0x0c (pTOC ptr 0x7f6fc0), version
+  "G118ENNI.150"@0x1c, "TOC2"@0x34, "ECEC"@0x40, part "470-6259-47"@0x50.
+- **0x08001000: the OS ENTRY = real decompressed ARM code** (WinCE KernelStart): `bl 0x8001008; b ...;
+  msr cpsr_c,#0xd3 (SVC); mcr p15 SCTLR=0 (MMU off); cache clean/inval by set/way; ...`.
+=> EBOOT DECOMPRESSES the ECEC NK2 -> executable image at 0x08000000, entry 0x08001000. (It does NOT run
+the raw NorFlash bytes; it decompresses them.)
+
+### FULL FLASH-BOOT RECIPE (to boot Linux)
+1. Build decompressed NK image bytes to live at phys 0x08000000:
+   - [0x08000000] NK header/TOC (reuse the stock layout: reset-vec + TOC/pTOC + version + ECEC marker).
+   - [0x08001000] the Linux boot-shim (boot/shim/leaf-boot-shim.S; entered MMU/caches OFF).
+   - [0x08008000+] zImage (self-decompressing); [elsewhere, e.g. 0x08800000] the DTB. Packer patches
+     ZIMAGE_PHYS/DTB_PHYS into the shim.
+2. Compress/wrap into the NK2 ECEC container EBOOT accepts (ECEC header + NKOK + SUM4 word-sums) using the
+   licence-work tooling (leaf-ru-tool: cipher*.py, navmulti, wince_rom_decompressor; the compressor side).
+   EASIER ALT = HIJACK stock NK2: decompress it, overwrite the 0x08001000 entry with the shim + append
+   zImage/DTB as added section(s), recompress, fix SUM4. Keeps a known-valid container.
+3. Place into a full 64MiB NAND = [stock bootloader blocks 0-2][modified NK2 region][rest], name
+   nand_<prodid>_<serial>.bin.
+4. Flash via LeafSDTools "Write NAND -> ALL OS" (no checksum gate, keeps bootloader, recoverable).
+5. EBOOT decompresses our NK2 -> 0x08000000, jumps (MMU/caches off) to 0x08001000 = shim -> boots zImage.
+6. Linux init (rootfs/leaf-sd-debug-init.sh) writes boot log to SD FAT32 to confirm (+ shim can write a
+   raw SD stage-marker before jumping to zImage).
+BUILD TOOL TODO: `mkleafnk` packer (decompress stock NK2 -> inject shim+zImage+dtb -> recompress -> SUM4),
+then emulator-test (boot EBOOT with the candidate NK2 as NorFlash, confirm shim runs) before real flash.
