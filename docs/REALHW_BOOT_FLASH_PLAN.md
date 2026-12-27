@@ -89,3 +89,19 @@ dev vehicle for the kernel/drivers; this plan is for the eventual real-HW deploy
   + sets r0/r1/r2 itself), so we may only need (1) the NK2 region format EBOOT accepts, (2) the RAM load
   address, (3) whether EBOOT jumps to the image start vs a header entry. Then: make a valid NK2 whose
   entry is the shim -> shim boots zImage. Avoids needing EBOOT's exact launch-register trace.
+
+## EBOOT RE deeper (2026-12-27, cont.)
+- NK2 RAM LOAD ADDRESS = **DDR0 0x08000000** (confirmed via pmemsave after boot: ECEC@0x08000040 mirrors
+  NAND 0x40, NKOK@0x0848c398, "Windows CE" strings @0x0807da9a/0x08110802). EBOOT copies NorFlash NK2 ->
+  0x08000000 preserving ECEC structure, then processes it. DDR1 (0x40000000) had no NK markers.
+- EBOOT SPLIT LAYOUT: code at physical ~0x0 (eboot_ram_base0.bin), but DATA/strings linked at **0x97c00000**
+  and it operates on memory via **0xa0000000** uncached DDR0 aliases (0x80000000=cached, 0xa0000000=uncached,
+  0x08000000=physical). => string-anchoring fails because code refs data at 0x97c0xxxx (not in the 0x0 dump).
+- NK region-handling code @ EBOOT 0x11900: reads halfword at 0x97cc0000 (cmp #0x227e), bl print(0x97c04c8c),
+  loops r7=0..7 over sb=0xa0000000 step 0x2000 (8 region headers) calling fn@0x11704; 0x08000000 literal at
+  eboot offs 0x11a34 (code) + 0x24088 (data table). This is the thread toward OEMLaunch.
+- REMAINING (multi-session): (1) pmemsave 0x97c00000 (data) + 0xa0000000 region views; rebase disasm so
+  string/data refs resolve; (2) trace from 0x11900 + the 8-region loop through the ECEC decompress to the
+  actual OEMLaunch (get entry + any regs, though shim can be state-robust); (3) build NK2 payload: ECEC-wrap
+  (licence-work tooling) a decompressed image whose ROMHDR launch entry = the Linux shim; (4) flash via
+  LeafSDTools ALL-OS; (5) SD-debug (rootfs/leaf-sd-debug-init.sh) confirms boot. This is the hardest phase.
