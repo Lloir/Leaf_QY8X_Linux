@@ -1,0 +1,10 @@
+#!/bin/busybox sh
+export PATH=/bin:/sbin TERM=linux
+/bin/busybox mount -t proc proc /proc
+/bin/busybox mount -t sysfs sysfs /sys
+/bin/busybox mount -t devtmpfs devtmpfs /dev 2>/dev/null
+echo "QY8 LINUX up: $(uname -srm)"
+/bin/busybox ls /dev/input 2>/dev/null && echo "INPUT-DEVS: $(ls /dev/input)"
+# log touch events in background
+( /bin/busybox cat /dev/input/event0 2>/dev/null | /bin/busybox od -An -tx1 | /bin/busybox sed 's/^/TOUCH-EV:/' ) &
+exec /bin/sh

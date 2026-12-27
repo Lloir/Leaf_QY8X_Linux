@@ -1,0 +1,723 @@
+/dts-v1/;
+
+/ {
+	compatible = "renesas,bockw", "renesas,r8a7778";
+	interrupt-parent = <0x01>;
+	#address-cells = <0x01>;
+	#size-cells = <0x01>;
+	model = "bockw";
+
+	cpus {
+		#address-cells = <0x01>;
+		#size-cells = <0x00>;
+
+		cpu@0 {
+			device_type = "cpu";
+			compatible = "arm,cortex-a9";
+			reg = <0x00>;
+			clock-frequency = <0x2faf0800>;
+			clocks = <0x02>;
+		};
+	};
+
+	aliases {
+		spi0 = "/spi@fffc7000";
+		spi1 = "/spi@fffc8000";
+		spi2 = "/spi@fffc6000";
+		serial0 = "/serial@ffe40000";
+	};
+
+	bus@1c000000 {
+		compatible = "simple-bus";
+		#address-cells = <0x01>;
+		#size-cells = <0x01>;
+		ranges = <0x00 0x00 0x1c000000>;
+
+		ethernet@18300000 {
+			compatible = "smsc,lan89218", "smsc,lan9115";
+			reg = <0x18300000 0x1000>;
+			phy-mode = "mii";
+			interrupt-parent = <0x03>;
+			interrupts = <0x00 0x02>;
+			reg-io-width = <0x04>;
+			vddvario-supply = <0x04>;
+			vdd33a-supply = <0x04>;
+		};
+	};
+
+	ethernet@fde00000 {
+		compatible = "renesas,ether-r8a7778", "renesas,rcar-gen1-ether";
+		reg = <0xfde00000 0x400>;
+		interrupts = <0x00 0x69 0x04>;
+		clocks = <0x05 0x0e>;
+		power-domains = <0x06>;
+		phy-mode = "rmii";
+		#address-cells = <0x01>;
+		#size-cells = <0x00>;
+		status = "disabled";
+	};
+
+	interrupt-controller@fe438000 {
+		compatible = "arm,pl390";
+		#interrupt-cells = <0x03>;
+		interrupt-controller;
+		reg = <0xfe438000 0x1000 0xfe430000 0x100>;
+		phandle = <0x01>;
+	};
+
+	interrupt-controller@fe78001c {
+		compatible = "renesas,intc-irqpin-r8a7778", "renesas,intc-irqpin";
+		#interrupt-cells = <0x02>;
+		interrupt-controller;
+		status = "okay";
+		reg = <0xfe78001c 0x04 0xfe780010 0x04 0xfe780024 0x04 0xfe780044 0x04 0xfe780064 0x04 0xfe780000 0x04>;
+		interrupts = <0x00 0x1b 0x04 0x00 0x1c 0x04 0x00 0x1d 0x04 0x00 0x1e 0x04>;
+		sense-bitfield-width = <0x02>;
+		phandle = <0x03>;
+	};
+
+	gpio@ffc40000 {
+		compatible = "renesas,gpio-r8a7778", "renesas,rcar-gen1-gpio";
+		reg = <0xffc40000 0x2c>;
+		interrupts = <0x00 0x67 0x04>;
+		#gpio-cells = <0x02>;
+		gpio-controller;
+		gpio-ranges = <0x07 0x00 0x00 0x20>;
+		#interrupt-cells = <0x02>;
+		interrupt-controller;
+	};
+
+	gpio@ffc41000 {
+		compatible = "renesas,gpio-r8a7778", "renesas,rcar-gen1-gpio";
+		reg = <0xffc41000 0x2c>;
+		interrupts = <0x00 0x67 0x04>;
+		#gpio-cells = <0x02>;
+		gpio-controller;
+		gpio-ranges = <0x07 0x00 0x20 0x20>;
+		#interrupt-cells = <0x02>;
+		interrupt-controller;
+	};
+
+	gpio@ffc42000 {
+		compatible = "renesas,gpio-r8a7778", "renesas,rcar-gen1-gpio";
+		reg = <0xffc42000 0x2c>;
+		interrupts = <0x00 0x67 0x04>;
+		#gpio-cells = <0x02>;
+		gpio-controller;
+		gpio-ranges = <0x07 0x00 0x40 0x20>;
+		#interrupt-cells = <0x02>;
+		interrupt-controller;
+	};
+
+	gpio@ffc43000 {
+		compatible = "renesas,gpio-r8a7778", "renesas,rcar-gen1-gpio";
+		reg = <0xffc43000 0x2c>;
+		interrupts = <0x00 0x67 0x04>;
+		#gpio-cells = <0x02>;
+		gpio-controller;
+		gpio-ranges = <0x07 0x00 0x60 0x20>;
+		#interrupt-cells = <0x02>;
+		interrupt-controller;
+		phandle = <0x14>;
+	};
+
+	gpio@ffc44000 {
+		compatible = "renesas,gpio-r8a7778", "renesas,rcar-gen1-gpio";
+		reg = <0xffc44000 0x2c>;
+		interrupts = <0x00 0x67 0x04>;
+		#gpio-cells = <0x02>;
+		gpio-controller;
+		gpio-ranges = <0x07 0x00 0x80 0x1b>;
+		#interrupt-cells = <0x02>;
+		interrupt-controller;
+	};
+
+	pinctrl@fffc0000 {
+		compatible = "renesas,pfc-r8a7778";
+		reg = <0xfffc0000 0x118>;
+		pinctrl-0 = <0x08>;
+		pinctrl-names = "default";
+		phandle = <0x07>;
+
+		scif0 {
+			groups = "scif0_data_a", "scif0_ctrl";
+			function = "scif0";
+			phandle = <0x10>;
+		};
+
+		scif_clk {
+			groups = "scif_clk";
+			function = "scif_clk";
+			phandle = <0x08>;
+		};
+
+		mmc {
+			groups = "mmc_data8", "mmc_ctrl";
+			function = "mmc";
+			phandle = <0x11>;
+		};
+
+		sd0 {
+			groups = "sdhi0_data4", "sdhi0_ctrl";
+			function = "sdhi0";
+			phandle = <0x12>;
+		};
+
+		sd0_pup {
+			groups = "sdhi0_cd", "sdhi0_wp";
+			function = "sdhi0";
+			bias-pull-up;
+			phandle = <0x13>;
+		};
+
+		hspi0 {
+			groups = "hspi0_a";
+			function = "hspi0";
+			phandle = <0x15>;
+		};
+
+		usb0 {
+			groups = "usb0";
+			function = "usb0";
+		};
+
+		usb1 {
+			groups = "usb1";
+			function = "usb1";
+		};
+
+		vin0 {
+			groups = "vin0_data8", "vin0_clk";
+			function = "vin0";
+		};
+
+		vin1 {
+			groups = "vin1_data8", "vin1_clk";
+			function = "vin1";
+		};
+	};
+
+	i2c@ffc70000 {
+		#address-cells = <0x01>;
+		#size-cells = <0x00>;
+		compatible = "renesas,i2c-r8a7778", "renesas,rcar-gen1-i2c";
+		reg = <0xffc70000 0x1000>;
+		interrupts = <0x00 0x43 0x04>;
+		clocks = <0x09 0x1e>;
+		power-domains = <0x06>;
+		status = "okay";
+
+		codec@12 {
+			compatible = "asahi-kasei,ak4643";
+			#sound-dai-cells = <0x00>;
+			reg = <0x12>;
+			phandle = <0x1a>;
+		};
+
+		camera@41 {
+			compatible = "oki,ml86v7667";
+			reg = <0x41>;
+		};
+
+		camera@43 {
+			compatible = "oki,ml86v7667";
+			reg = <0x43>;
+		};
+
+		rtc@51 {
+			compatible = "epson,rx8581";
+			reg = <0x51>;
+		};
+	};
+
+	i2c@ffc71000 {
+		#address-cells = <0x01>;
+		#size-cells = <0x00>;
+		compatible = "renesas,i2c-r8a7778", "renesas,rcar-gen1-i2c";
+		reg = <0xffc71000 0x1000>;
+		interrupts = <0x00 0x4e 0x04>;
+		clocks = <0x09 0x1d>;
+		power-domains = <0x06>;
+		i2c-scl-internal-delay-ns = <0x05>;
+		status = "disabled";
+	};
+
+	i2c@ffc72000 {
+		#address-cells = <0x01>;
+		#size-cells = <0x00>;
+		compatible = "renesas,i2c-r8a7778", "renesas,rcar-gen1-i2c";
+		reg = <0xffc72000 0x1000>;
+		interrupts = <0x00 0x4c 0x04>;
+		clocks = <0x09 0x1c>;
+		power-domains = <0x06>;
+		i2c-scl-internal-delay-ns = <0x05>;
+		status = "disabled";
+	};
+
+	i2c@ffc73000 {
+		#address-cells = <0x01>;
+		#size-cells = <0x00>;
+		compatible = "renesas,i2c-r8a7778", "renesas,rcar-gen1-i2c";
+		reg = <0xffc73000 0x1000>;
+		interrupts = <0x00 0x4d 0x04>;
+		clocks = <0x09 0x1b>;
+		power-domains = <0x06>;
+		i2c-scl-internal-delay-ns = <0x05>;
+		status = "disabled";
+	};
+
+	timer@ffd80000 {
+		compatible = "renesas,tmu-r8a7778", "renesas,tmu";
+		reg = <0xffd80000 0x30>;
+		interrupts = <0x00 0x20 0x04 0x00 0x21 0x04 0x00 0x22 0x04>;
+		clocks = <0x09 0x10>;
+		clock-names = "fck";
+		power-domains = <0x06>;
+		#renesas,channels = <0x03>;
+		status = "okay";
+	};
+
+	timer@ffd81000 {
+		compatible = "renesas,tmu-r8a7778", "renesas,tmu";
+		reg = <0xffd81000 0x30>;
+		interrupts = <0x00 0x24 0x04 0x00 0x25 0x04 0x00 0x26 0x04>;
+		clocks = <0x09 0x0f>;
+		clock-names = "fck";
+		power-domains = <0x06>;
+		#renesas,channels = <0x03>;
+		status = "disabled";
+	};
+
+	timer@ffd82000 {
+		compatible = "renesas,tmu-r8a7778", "renesas,tmu";
+		reg = <0xffd82000 0x30>;
+		interrupts = <0x00 0x28 0x04 0x00 0x29 0x04 0x00 0x2a 0x04>;
+		clocks = <0x09 0x0e>;
+		clock-names = "fck";
+		power-domains = <0x06>;
+		#renesas,channels = <0x03>;
+		status = "disabled";
+	};
+
+	sound@ffd90000 {
+		compatible = "renesas,rcar_sound-r8a7778", "renesas,rcar_sound-gen1";
+		reg = <0xffd90000 0x1000 0xffd91000 0x240 0xfffe0000 0x24>;
+		clocks = <0x0a 0x07 0x0a 0x08 0x0a 0x09 0x0a 0x0a 0x0a 0x0b 0x09 0x09 0x09 0x0a 0x09 0x0b 0x09 0x0c 0x0b 0x17 0x0b 0x18 0x0b 0x19 0x0b 0x1a 0x0b 0x1b 0x0b 0x1c 0x0b 0x1d 0x0b 0x1e 0x0b 0x1f 0x0c 0x0d 0x0e 0x06 0x06>;
+		clock-names = "ssi.8", "ssi.7", "ssi.6", "ssi.5", "ssi.4", "ssi.3", "ssi.2", "ssi.1", "ssi.0", "src.8", "src.7", "src.6", "src.5", "src.4", "src.3", "src.2", "src.1", "src.0", "clk_a", "clk_b", "clk_c", "clk_i";
+		status = "disabled";
+		#sound-dai-cells = <0x00>;
+		phandle = <0x19>;
+
+		rcar_sound,src {
+
+			src-3 {
+			};
+
+			src-4 {
+			};
+
+			src-5 {
+			};
+
+			src-6 {
+			};
+
+			src-7 {
+			};
+
+			src-8 {
+			};
+
+			src-9 {
+			};
+		};
+
+		rcar_sound,ssi {
+
+			ssi-3 {
+				interrupts = <0x00 0x85 0x04>;
+			};
+
+			ssi-4 {
+				interrupts = <0x00 0x85 0x04>;
+			};
+
+			ssi-5 {
+				interrupts = <0x00 0x86 0x04>;
+			};
+
+			ssi-6 {
+				interrupts = <0x00 0x86 0x04>;
+			};
+
+			ssi-7 {
+				interrupts = <0x00 0x86 0x04>;
+			};
+
+			ssi-8 {
+				interrupts = <0x00 0x86 0x04>;
+			};
+
+			ssi-9 {
+				interrupts = <0x00 0x86 0x04>;
+			};
+		};
+	};
+
+	serial@ffe40000 {
+		compatible = "renesas,scif-r8a7778", "renesas,rcar-gen1-scif", "renesas,scif";
+		reg = <0xffe40000 0x100>;
+		interrupts = <0x00 0x46 0x04>;
+		clocks = <0x09 0x1a 0x06 0x06 0x0f>;
+		clock-names = "fck", "brg_int", "scif_clk";
+		power-domains = <0x06>;
+		status = "okay";
+		pinctrl-0 = <0x10>;
+		pinctrl-names = "default";
+		uart-has-rtscts;
+	};
+
+	serial@ffe41000 {
+		compatible = "renesas,scif-r8a7778", "renesas,rcar-gen1-scif", "renesas,scif";
+		reg = <0xffe41000 0x100>;
+		interrupts = <0x00 0x47 0x04>;
+		clocks = <0x09 0x19 0x06 0x06 0x0f>;
+		clock-names = "fck", "brg_int", "scif_clk";
+		power-domains = <0x06>;
+		status = "disabled";
+	};
+
+	serial@ffe42000 {
+		compatible = "renesas,scif-r8a7778", "renesas,rcar-gen1-scif", "renesas,scif";
+		reg = <0xffe42000 0x100>;
+		interrupts = <0x00 0x48 0x04>;
+		clocks = <0x09 0x18 0x06 0x06 0x0f>;
+		clock-names = "fck", "brg_int", "scif_clk";
+		power-domains = <0x06>;
+		status = "disabled";
+	};
+
+	serial@ffe43000 {
+		compatible = "renesas,scif-r8a7778", "renesas,rcar-gen1-scif", "renesas,scif";
+		reg = <0xffe43000 0x100>;
+		interrupts = <0x00 0x49 0x04>;
+		clocks = <0x09 0x17 0x06 0x06 0x0f>;
+		clock-names = "fck", "brg_int", "scif_clk";
+		power-domains = <0x06>;
+		status = "disabled";
+	};
+
+	serial@ffe44000 {
+		compatible = "renesas,scif-r8a7778", "renesas,rcar-gen1-scif", "renesas,scif";
+		reg = <0xffe44000 0x100>;
+		interrupts = <0x00 0x4a 0x04>;
+		clocks = <0x09 0x16 0x06 0x06 0x0f>;
+		clock-names = "fck", "brg_int", "scif_clk";
+		power-domains = <0x06>;
+		status = "disabled";
+	};
+
+	serial@ffe45000 {
+		compatible = "renesas,scif-r8a7778", "renesas,rcar-gen1-scif", "renesas,scif";
+		reg = <0xffe45000 0x100>;
+		interrupts = <0x00 0x4b 0x04>;
+		clocks = <0x09 0x15 0x06 0x06 0x0f>;
+		clock-names = "fck", "brg_int", "scif_clk";
+		power-domains = <0x06>;
+		status = "disabled";
+	};
+
+	serial@ffe48000 {
+		compatible = "renesas,hscif-r8a7778", "renesas,rcar-gen1-hscif", "renesas,hscif";
+		reg = <0xffe48000 0x60>;
+		interrupts = <0x00 0x76 0x04>;
+		clocks = <0x09 0x13 0x06 0x05 0x0f>;
+		clock-names = "fck", "brg_int", "scif_clk";
+		power-domains = <0x06>;
+		status = "disabled";
+	};
+
+	serial@ffe49000 {
+		compatible = "renesas,hscif-r8a7778", "renesas,rcar-gen1-hscif", "renesas,hscif";
+		reg = <0xffe49000 0x60>;
+		interrupts = <0x00 0x77 0x04>;
+		clocks = <0x09 0x12 0x06 0x05 0x0f>;
+		clock-names = "fck", "brg_int", "scif_clk";
+		power-domains = <0x06>;
+		status = "disabled";
+	};
+
+	mmc@ffe4e000 {
+		compatible = "renesas,mmcif-r8a7778", "renesas,sh-mmcif";
+		reg = <0xffe4e000 0x100>;
+		interrupts = <0x00 0x3d 0x04>;
+		clocks = <0x0a 0x1f>;
+		power-domains = <0x06>;
+		status = "okay";
+		pinctrl-0 = <0x11>;
+		pinctrl-names = "default";
+		vmmc-supply = <0x04>;
+		bus-width = <0x08>;
+		broken-cd;
+	};
+
+	mmc@ffe4c000 {
+		compatible = "renesas,sdhi-r8a7778", "renesas,rcar-gen1-sdhi";
+		reg = <0xffe4c000 0x100>;
+		interrupts = <0x00 0x57 0x04>;
+		clocks = <0x0a 0x17>;
+		power-domains = <0x06>;
+		status = "okay";
+		pinctrl-0 = <0x12 0x13>;
+		pinctrl-names = "default";
+		vmmc-supply = <0x04>;
+		bus-width = <0x04>;
+		wp-gpios = <0x14 0x12 0x00>;
+	};
+
+	mmc@ffe4d000 {
+		compatible = "renesas,sdhi-r8a7778", "renesas,rcar-gen1-sdhi";
+		reg = <0xffe4d000 0x100>;
+		interrupts = <0x00 0x58 0x04>;
+		clocks = <0x0a 0x16>;
+		power-domains = <0x06>;
+		status = "disabled";
+	};
+
+	mmc@ffe4f000 {
+		compatible = "renesas,sdhi-r8a7778", "renesas,rcar-gen1-sdhi";
+		reg = <0xffe4f000 0x100>;
+		interrupts = <0x00 0x56 0x04>;
+		clocks = <0x0a 0x15>;
+		power-domains = <0x06>;
+		status = "disabled";
+	};
+
+	spi@fffc7000 {
+		compatible = "renesas,hspi-r8a7778", "renesas,hspi";
+		reg = <0xfffc7000 0x18>;
+		interrupts = <0x00 0x3f 0x04>;
+		clocks = <0x09 0x07>;
+		power-domains = <0x06>;
+		#address-cells = <0x01>;
+		#size-cells = <0x00>;
+		status = "okay";
+		pinctrl-0 = <0x15>;
+		pinctrl-names = "default";
+
+		flash@0 {
+			compatible = "spansion,s25fl008k", "jedec,spi-nor";
+			reg = <0x00>;
+			spi-max-frequency = <0x632ea00>;
+			m25p,fast-read;
+
+			partitions {
+				compatible = "fixed-partitions";
+				#address-cells = <0x01>;
+				#size-cells = <0x01>;
+
+				partition@0 {
+					label = "data(spi)";
+					reg = <0x00 0x100000>;
+				};
+			};
+		};
+	};
+
+	spi@fffc8000 {
+		compatible = "renesas,hspi-r8a7778", "renesas,hspi";
+		reg = <0xfffc8000 0x18>;
+		interrupts = <0x00 0x54 0x04>;
+		clocks = <0x09 0x07>;
+		power-domains = <0x06>;
+		#address-cells = <0x01>;
+		#size-cells = <0x00>;
+		status = "disabled";
+	};
+
+	spi@fffc6000 {
+		compatible = "renesas,hspi-r8a7778", "renesas,hspi";
+		reg = <0xfffc6000 0x18>;
+		interrupts = <0x00 0x55 0x04>;
+		clocks = <0x09 0x07>;
+		power-domains = <0x06>;
+		#address-cells = <0x01>;
+		#size-cells = <0x00>;
+		status = "disabled";
+	};
+
+	clocks {
+		#address-cells = <0x01>;
+		#size-cells = <0x01>;
+		ranges;
+
+		extal {
+			compatible = "fixed-clock";
+			#clock-cells = <0x00>;
+			clock-frequency = <0x1fca055>;
+			phandle = <0x16>;
+		};
+
+		scif {
+			compatible = "fixed-clock";
+			#clock-cells = <0x00>;
+			clock-frequency = <0xe10000>;
+			phandle = <0x0f>;
+		};
+
+		cpg_clocks@ffc80000 {
+			compatible = "renesas,r8a7778-cpg-clocks";
+			reg = <0xffc80000 0x80>;
+			#clock-cells = <0x01>;
+			clocks = <0x16>;
+			clock-output-names = "plla", "pllb", "b", "out", "p", "s", "s1";
+			#power-domain-cells = <0x00>;
+			phandle = <0x06>;
+		};
+
+		audio_clk_a {
+			compatible = "fixed-clock";
+			#clock-cells = <0x00>;
+			clock-frequency = <0x00>;
+			phandle = <0x0c>;
+		};
+
+		audio_clk_b {
+			compatible = "fixed-clock";
+			#clock-cells = <0x00>;
+			clock-frequency = <0x00>;
+			phandle = <0x0d>;
+		};
+
+		audio_clk_c {
+			compatible = "fixed-clock";
+			#clock-cells = <0x00>;
+			clock-frequency = <0x00>;
+			phandle = <0x0e>;
+		};
+
+		g {
+			compatible = "fixed-factor-clock";
+			clocks = <0x06 0x00>;
+			#clock-cells = <0x00>;
+			clock-div = <0x0c>;
+			clock-mult = <0x01>;
+		};
+
+		i {
+			compatible = "fixed-factor-clock";
+			clocks = <0x06 0x00>;
+			#clock-cells = <0x00>;
+			clock-div = <0x01>;
+			clock-mult = <0x01>;
+		};
+
+		s3 {
+			compatible = "fixed-factor-clock";
+			clocks = <0x06 0x00>;
+			#clock-cells = <0x00>;
+			clock-div = <0x04>;
+			clock-mult = <0x01>;
+		};
+
+		s4 {
+			compatible = "fixed-factor-clock";
+			clocks = <0x06 0x00>;
+			#clock-cells = <0x00>;
+			clock-div = <0x08>;
+			clock-mult = <0x01>;
+			phandle = <0x17>;
+		};
+
+		z {
+			compatible = "fixed-factor-clock";
+			clocks = <0x06 0x01>;
+			#clock-cells = <0x00>;
+			clock-div = <0x01>;
+			clock-mult = <0x01>;
+			phandle = <0x02>;
+		};
+
+		mstp0_clks@ffc80030 {
+			compatible = "renesas,r8a7778-mstp-clocks", "renesas,cpg-mstp-clocks";
+			reg = <0xffc80030 0x04>;
+			clocks = <0x06 0x04 0x06 0x04 0x06 0x04 0x06 0x04 0x06 0x04 0x06 0x04 0x06 0x04 0x06 0x04 0x06 0x04 0x06 0x04 0x06 0x05 0x06 0x05 0x06 0x04 0x06 0x04 0x06 0x04 0x06 0x04 0x06 0x04 0x06 0x04 0x06 0x04 0x06 0x04 0x06 0x05>;
+			#clock-cells = <0x01>;
+			clock-indices = <0x1e 0x1d 0x1c 0x1b 0x1a 0x19 0x18 0x17 0x16 0x15 0x13 0x12 0x10 0x0f 0x0e 0x0c 0x0b 0x0a 0x09 0x08 0x07>;
+			clock-output-names = "i2c0", "i2c1", "i2c2", "i2c3", "scif0", "scif1", "scif2", "scif3", "scif4", "scif5", "hscif0", "hscif1", "tmu0", "tmu1", "tmu2", "ssi0", "ssi1", "ssi2", "ssi3", "sru", "hspi";
+			phandle = <0x09>;
+		};
+
+		mstp1_clks@ffc80034 {
+			compatible = "renesas,r8a7778-mstp-clocks", "renesas,cpg-mstp-clocks";
+			reg = <0xffc80034 0x04 0xffc80044 0x04>;
+			clocks = <0x06 0x04 0x06 0x05 0x06 0x05 0x06 0x04>;
+			#clock-cells = <0x01>;
+			clock-indices = <0x0e 0x0a 0x09 0x00>;
+			clock-output-names = "ether", "vin0", "vin1", "usb";
+			phandle = <0x05>;
+		};
+
+		mstp3_clks@ffc8003c {
+			compatible = "renesas,r8a7778-mstp-clocks", "renesas,cpg-mstp-clocks";
+			reg = <0xffc8003c 0x04>;
+			clocks = <0x17 0x06 0x04 0x06 0x04 0x06 0x04 0x06 0x04 0x06 0x04 0x06 0x04 0x06 0x04 0x06 0x04>;
+			#clock-cells = <0x01>;
+			clock-indices = <0x1f 0x17 0x16 0x15 0x0b 0x0a 0x09 0x08 0x07>;
+			clock-output-names = "mmc", "sdhi0", "sdhi1", "sdhi2", "ssi4", "ssi5", "ssi6", "ssi7", "ssi8";
+			phandle = <0x0a>;
+		};
+
+		mstp5_clks@ffc80054 {
+			compatible = "renesas,r8a7778-mstp-clocks", "renesas,cpg-mstp-clocks";
+			reg = <0xffc80054 0x04>;
+			clocks = <0x06 0x04 0x06 0x04 0x06 0x04 0x06 0x04 0x06 0x04 0x06 0x04 0x06 0x04 0x06 0x04 0x06 0x04>;
+			#clock-cells = <0x01>;
+			clock-indices = <0x1f 0x1e 0x1d 0x1c 0x1b 0x1a 0x19 0x18 0x17>;
+			clock-output-names = "sru-src0", "sru-src1", "sru-src2", "sru-src3", "sru-src4", "sru-src5", "sru-src6", "sru-src7", "sru-src8";
+			phandle = <0x0b>;
+		};
+	};
+
+	reset-controller@ffcc0000 {
+		compatible = "renesas,r8a7778-reset-wdt";
+		reg = <0xffcc0000 0x40>;
+	};
+
+	chosen {
+		bootargs = "console=ttySC3,115200 earlycon=scif,mmio16,0xffe43000 rdinit=/init ignore_loglevel";
+		stdout-path = "serial3:115200n8";
+	};
+
+	memory@40000000 {
+		device_type = "memory";
+		reg = <0x40000000 0x20000000>;
+	};
+
+	regulator-3v3 {
+		compatible = "regulator-fixed";
+		regulator-name = "fixed-3.3V";
+		regulator-min-microvolt = <0x325aa0>;
+		regulator-max-microvolt = <0x325aa0>;
+		regulator-boot-on;
+		regulator-always-on;
+		phandle = <0x04>;
+	};
+
+	sound {
+		compatible = "simple-audio-card";
+		simple-audio-card,format = "left_j";
+		simple-audio-card,bitclock-master = <0x18>;
+		simple-audio-card,frame-master = <0x18>;
+
+		simple-audio-card,cpu {
+			sound-dai = <0x19>;
+		};
+
+		simple-audio-card,codec {
+			sound-dai = <0x1a>;
+			system-clock-frequency = <0xac4400>;
+			phandle = <0x18>;
+		};
+	};
+};

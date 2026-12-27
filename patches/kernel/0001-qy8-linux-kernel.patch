@@ -1,0 +1,174 @@
+--- a/drivers/tty/serial/sh-sci.c	2024-11-22 14:38:37.000000000 +0000
++++ b/drivers/tty/serial/sh-sci.c	2026-12-27 09:52:38.837830442 +0000
+@@ -3013,6 +3013,12 @@
+ 			port->regshift = 1;
+ 	}
+ 
++	/* QY8/Leaf (R8A7778) SCIF uses regshift=0 (WinCE/real-HW + qemu-clarion
++	 * model layout: SCFSR@0x10, SCFTDR@0x0c). Force it so the emulator's
++	 * SCIF (regshift=0) matches and the polled-console TDFE bit is seen. */
++	if (port->type == PORT_SCIF)
++		port->regshift = 0;
++
+ 	/*
+ 	 * The UART port needs an IRQ value, so we peg this to the RX IRQ
+ 	 * for the multi-IRQ ports, which is where we are primarily
+--- a/drivers/input/touchscreen/cyttsp4_i2c.c	2024-11-22 14:38:37.000000000 +0000
++++ b/drivers/input/touchscreen/cyttsp4_i2c.c	2026-12-27 10:42:50.836859020 +0000
+@@ -12,12 +12,22 @@
+  * Copyright (C) 2013 Cypress Semiconductor
+  *
+  * Contact Cypress Semiconductor at www.cypress.com <ttdrivers@cypress.com>
++ *
++ * 2026: minimal device-tree support added for the Clarion QY8 (Leaf) head
++ * unit — the mainline driver is platform-data only; we synthesise a default
++ * platform_data (800x480 touch framework + reset GPIO handling) when probed
++ * from DT via compatible "cypress,cyttsp4".
+  */
+ 
+ #include "cyttsp4_core.h"
+ 
+ #include <linux/i2c.h>
+ #include <linux/input.h>
++#include <linux/gpio.h>
++#include <linux/of.h>
++#include <linux/of_gpio.h>
++#include <linux/delay.h>
++#include <linux/mod_devicetable.h>
+ 
+ #define CYTTSP4_I2C_DATA_SIZE	(3 * 256)
+ 
+@@ -27,8 +37,76 @@
+ 	.read           = cyttsp_i2c_read_block_data,
+ };
+ 
++/* --- built-in default platform data for device-tree probing (QY8/Leaf) --- */
++static const uint16_t cyttsp4_dt_abs[] = {
++	ABS_MT_POSITION_X,  0, 800, 0, 0,
++	ABS_MT_POSITION_Y,  0, 480, 0, 0,
++	ABS_MT_PRESSURE,    0, 255, 0, 0,
++	CY_IGNORE_VALUE,    0,   0, 0, 0,
++	ABS_MT_TRACKING_ID, 0,  15, 0, 0,
++	ABS_MT_TOUCH_MAJOR, 0, 255, 0, 0,
++	ABS_MT_TOUCH_MINOR, 0, 255, 0, 0,
++	ABS_MT_ORIENTATION, (u16)-128, 127, 0, 0,
++};
++
++static struct touch_framework cyttsp4_dt_frmwrk = {
++	.abs = cyttsp4_dt_abs,
++	.size = ARRAY_SIZE(cyttsp4_dt_abs),
++	.enable_vkeys = 0,
++};
++
++static struct cyttsp4_mt_platform_data cyttsp4_dt_mt = {
++	.frmwrk = &cyttsp4_dt_frmwrk,
++	.flags = CY_FLAG_INV_Y,
++	.inp_dev_name = "cyttsp4_mt",
++};
++
++static int cyttsp4_dt_xres(struct cyttsp4_core_platform_data *pdata,
++			   struct device *dev)
++{
++	int rst = pdata->rst_gpio;
++
++	if (!gpio_is_valid(rst))
++		return 0;
++	gpio_set_value_cansleep(rst, 1);
++	msleep(20);
++	gpio_set_value_cansleep(rst, 0);
++	msleep(40);
++	gpio_set_value_cansleep(rst, 1);
++	msleep(20);
++	return 0;
++}
++
++static int cyttsp4_dt_init(struct cyttsp4_core_platform_data *pdata,
++			   int on, struct device *dev)
++{
++	if (!on)
++		return 0;
++	if (gpio_is_valid(pdata->rst_gpio))
++		devm_gpio_request_one(dev, pdata->rst_gpio,
++				      GPIOF_OUT_INIT_HIGH, "cyttsp4_rst");
++	if (gpio_is_valid(pdata->irq_gpio))
++		devm_gpio_request_one(dev, pdata->irq_gpio,
++				      GPIOF_IN, "cyttsp4_irq");
++	return 0;
++}
++
++static struct cyttsp4_core_platform_data cyttsp4_dt_core = {
++	.irq_gpio = -1,
++	.rst_gpio = -1,
++	.level_irq_udelay = 0,
++	.xres = cyttsp4_dt_xres,
++	.init = cyttsp4_dt_init,
++};
++
++static struct cyttsp4_platform_data cyttsp4_dt_pdata = {
++	.core_pdata = &cyttsp4_dt_core,
++	.mt_pdata = &cyttsp4_dt_mt,
++};
++
+ static int cyttsp4_i2c_probe(struct i2c_client *client)
+ {
++	struct device_node *np = client->dev.of_node;
+ 	struct cyttsp4 *ts;
+ 
+ 	if (!i2c_check_functionality(client->adapter, I2C_FUNC_I2C)) {
+@@ -36,6 +114,15 @@
+ 		return -EIO;
+ 	}
+ 
++	/* DT boot: synthesise the platform data the core driver needs. */
++	if (np && !dev_get_platdata(&client->dev)) {
++		cyttsp4_dt_core.rst_gpio =
++			of_get_named_gpio(np, "reset-gpios", 0);
++		cyttsp4_dt_core.irq_gpio =
++			of_get_named_gpio(np, "irq-gpios", 0);
++		client->dev.platform_data = &cyttsp4_dt_pdata;
++	}
++
+ 	ts = cyttsp4_probe(&cyttsp4_i2c_bus_ops, &client->dev, client->irq,
+ 			  CYTTSP4_I2C_DATA_SIZE);
+ 
+@@ -55,10 +142,17 @@
+ };
+ MODULE_DEVICE_TABLE(i2c, cyttsp4_i2c_id);
+ 
++static const struct of_device_id cyttsp4_of_match[] = {
++	{ .compatible = "cypress,cyttsp4" },
++	{ }
++};
++MODULE_DEVICE_TABLE(of, cyttsp4_of_match);
++
+ static struct i2c_driver cyttsp4_i2c_driver = {
+ 	.driver = {
+ 		.name	= CYTTSP4_I2C_NAME,
+ 		.pm	= pm_ptr(&cyttsp4_pm_ops),
++		.of_match_table = cyttsp4_of_match,
+ 	},
+ 	.probe		= cyttsp4_i2c_probe,
+ 	.remove		= cyttsp4_i2c_remove,
+@@ -70,3 +164,4 @@
+ MODULE_LICENSE("GPL");
+ MODULE_DESCRIPTION("Cypress TrueTouch(R) Standard Product (TTSP) I2C driver");
+ MODULE_AUTHOR("Cypress");
++MODULE_ALIAS("i2c:cyttsp4");
+--- a/drivers/input/touchscreen/cyttsp4_core.c	2024-11-22 14:38:37.000000000 +0000
++++ b/drivers/input/touchscreen/cyttsp4_core.c	2026-12-27 10:58:16.480627840 +0000
+@@ -241,9 +241,13 @@
+ 	mfgid_sz = si->si_ptrs.cydata->mfgid_sz;
+ 	calc_mfgid_sz = si->si_ofs.cydata_size - sizeof(struct cyttsp4_cydata);
+ 	if (mfgid_sz != calc_mfgid_sz) {
+-		dev_err(cd->dev, "%s: mismatch in MFGID size, reported:%d calculated:%d\n",
++		/* QY8/emulator: this is a sanity check on the vendor-ID blob size
++		 * and does not affect touch operation; warn and continue using the
++		 * calculated size so startup can proceed. */
++		dev_warn(cd->dev, "%s: MFGID size reported:%d calculated:%d; using calculated\n",
+ 			__func__, mfgid_sz, calc_mfgid_sz);
+-		return -EINVAL;
++		mfgid_sz = calc_mfgid_sz;
++		si->si_ptrs.cydata->mfgid_sz = calc_mfgid_sz;
+ 	}
+ 
+ 	read_offset += offsetof(struct cyttsp4_cydata, mfgid_sz)

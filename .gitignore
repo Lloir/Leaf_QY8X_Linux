@@ -1,0 +1,5 @@
+*.o
+*.ppm
+*.bin
+!boot/*.dtb
+/tmp/

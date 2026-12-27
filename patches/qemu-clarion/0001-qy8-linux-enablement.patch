@@ -1,0 +1,103 @@
+diff --git a/hw/arm/clarion_qy8.c b/hw/arm/clarion_qy8.c
+index 31d5125..1226713 100644
+--- a/hw/arm/clarion_qy8.c
++++ b/hw/arm/clarion_qy8.c
+@@ -314,6 +314,7 @@ typedef struct Qy8Scif {
+     bool dr;                    /* прийом завершився паузою */
+     QEMUTimer *idle;
+     int index;
++    int regshift;               /* 0=WinCE/real-HW layout; 1=mainline-Linux (env QY8_SCIF_SHIFT) */
+ } Qy8Scif;
+ 
+ /* SCSCR — дозволи переривань (мапа sh-sci.h) */
+@@ -411,6 +412,7 @@ static uint64_t qy8_scif_read(void *opaque, hwaddr addr, unsigned size)
+ {
+     Qy8Scif *s = opaque;
+ 
++    addr >>= s->regshift;       /* mainline Linux uses regshift=1 for r8a7778 SCIF */
+     switch (addr) {
+     case SCIF_SCSMR:
+         return s->scsmr;
+@@ -452,6 +454,7 @@ static void qy8_scif_write(void *opaque, hwaddr addr, uint64_t val,
+     Qy8Scif *s = opaque;
+     uint8_t ch;
+ 
++    addr >>= s->regshift;       /* mainline Linux uses regshift=1 for r8a7778 SCIF */
+     switch (addr) {
+     case SCIF_SCSMR:
+         s->scsmr = val;
+@@ -2388,6 +2391,7 @@ skip_flash_load:
+         char *name = g_strdup_printf("qy8.scif%d", i);
+ 
+         sc->index = i;
++        sc->regshift = getenv("QY8_SCIF_SHIFT") ? atoi(getenv("QY8_SCIF_SHIFT")) : 0;
+         sc->base = QY8_SCIF_BASE + i * QY8_SCIF_STRIDE;
+         sc->idle = timer_new_ns(QEMU_CLOCK_VIRTUAL, qy8_scif_idle_expire, sc);
+         sc->dmac = s->dmac;
+diff --git a/hw/display/clarion_du.c b/hw/display/clarion_du.c
+index 3884754..d357d7a 100644
+--- a/hw/display/clarion_du.c
++++ b/hw/display/clarion_du.c
+@@ -904,6 +904,32 @@ static void clarion_du_reset_hold(Object *obj, ResetType type)
+         timer_del(s->vbk);
+     }
+     qemu_set_irq(s->irq, 0);
++
++    /*
++     * QY8_DU_AUTOINIT: simulate the stock bootloader programming the DU.
++     * We boot Linux via -kernel (no bootloader), so nothing would light the
++     * panel; this scans out a fixed XRGB8888 framebuffer at 0x40000000
++     * (2nd DRAM bank, outside Linux's RAM) so a simplefb/fbcon console shows
++     * on the dash. Register values mirror the native ddi_ncg.dll setup
++     * (plane 1, DPPR 0x76543218, 800x480, geometry 184/984/31/511).
++     * Default-off: WinCE/licence boots are unaffected (they program the DU
++     * themselves, overwriting this).
++     */
++    if (getenv("QY8_DU_AUTOINIT")) {
++        hwaddr p1 = 1 * PLANE_OFF;              /* plane 1 register block */
++        s->reg[(DU0_REG_OFFSET + DSYSR) / 4] = DSYSR_DEN;
++        s->reg[(DU0_REG_OFFSET + DPPR)  / 4] = 0x76543218; /* plane 1 enable */
++        s->reg[(DU0_REG_OFFSET + HDSR)  / 4] = 184;
++        s->reg[(DU0_REG_OFFSET + HDER)  / 4] = 984;        /* width  = 800 */
++        s->reg[(DU0_REG_OFFSET + VDSR)  / 4] = 31;
++        s->reg[(DU0_REG_OFFSET + VDER)  / 4] = 511;        /* height = 480 */
++        s->reg[(p1 + PnMR)    / 4] = PnMR_DDDF_16BPP;
++        s->reg[(p1 + PnDDCR4) / 4] = PnDDCR4_EDF_RGB888;   /* -> XRGB8888 */
++        s->reg[(p1 + PnMWR)   / 4] = 800;                  /* stride (pixels) */
++        s->reg[(p1 + PnDSXR)  / 4] = 800;
++        s->reg[(p1 + PnDSYR)  / 4] = 480;
++        s->reg[(p1 + PnDSA0R) / 4] = 0x40000000;           /* framebuffer base */
++    }
+ }
+ 
+ static void clarion_du_realize(DeviceState *dev, Error **errp)
+diff --git a/hw/input/cypress_ttsp.c b/hw/input/cypress_ttsp.c
+index 5cc047f..d38ac0c 100644
+--- a/hw/input/cypress_ttsp.c
++++ b/hw/input/cypress_ttsp.c
+@@ -86,6 +86,7 @@ struct CypressTTSPState {
+     I2CSlave parent_obj;
+ 
+     qemu_irq int_out;
++    bool bl_heartbeat;   /* emit a BL heartbeat on reset-release (QY8_TTSP_HB) */
+     QEMUTimer *pulse_timer;
+     QEMUTimer *act_timer;
+     QemuInputHandlerState *input;
+@@ -219,6 +220,9 @@ static void ttsp_act(void *opaque)
+     case ACT_BL_READY:
+         s->mode = TTSP_BL;
+         memset(s->bl_resp, 0, sizeof(s->bl_resp));
++        if (s->bl_heartbeat) {
++            s->bl_resp[0] = 0x01; /* cyttsp4 IS_BOOTLOADER: byte0 bit0 */
++        }
+         break;
+     case ACT_APP_READY:
+         ttsp_set_mode(s, TTSP_SYSINFO, 0);
+@@ -574,6 +578,7 @@ static void ttsp_realize(DeviceState *dev, Error **errp)
+     s->pulse_timer = timer_new_ns(QEMU_CLOCK_VIRTUAL, ttsp_pulse_end, s);
+     s->act_timer = timer_new_ns(QEMU_CLOCK_VIRTUAL, ttsp_act, s);
+     s->input = qemu_input_handler_register(dev, &ttsp_input_handler);
++    s->bl_heartbeat = getenv("QY8_TTSP_HB") != NULL;
+ }
+ 
+ static void ttsp_init(Object *obj)
