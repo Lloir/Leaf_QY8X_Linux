@@ -1,5 +1,15 @@
 # Leaf QY8252NF — real-hardware Linux boot + flash plan (RE findings 2026-12-27)
 
+> 🛑 **This has bricked a real QY8252NF.** The bootloader only starts a recovery card while the
+> 512-byte `VEUP` block at NAND `0x100000` is valid and its flag (`0x100010`) is `0x5A`. An earlier
+> version of this pipeline shipped an image with that block erased, so the unit ignored every SD
+> card. Leaving the bootloader blocks alone is **not** enough to make a bad flash recoverable.
+> **Images built before the `nand_guard.py` check existed must not be flashed.**
+>
+> Linux from flash has never been confirmed on a real unit. Everything here is emulator-tested only.
+> Where this plan says "recoverable by reflashing stock", that only holds while the flag is armed.
+> See `QUICKSTART.md` for the current steps.
+
 Goal: get mainline Linux running on the real head unit. User OK'd nuking WinCE (keep bootloader).
 Flash method (user's idea): repurpose the existing **leafsdtools / PRGUpdate** SD updater — it already
 reads+writes NAND on the unit (no JTAG). De-risks "how do bits get onto the device".

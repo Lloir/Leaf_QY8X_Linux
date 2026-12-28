@@ -19,4 +19,4 @@ python3 "$HERE/scripts/lib/pack_nk2.py" \
   --shim   "$HERE/build/shim.bin" \
   --kernel "$HERE/build/zImage-dtb" \
   --out    "$HERE/build/nand-linux-unchecked.bin"
-echo "next: scripts/04-fix-sum4.sh  (fills the SUM4 checksum -> flashable image)"
+echo "next: STOCK=$NAND RECOVERY_SD=/path/to/LeafSDTools.img scripts/04-fix-sum4.sh"

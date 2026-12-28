@@ -1,56 +1,102 @@
 #!/usr/bin/env bash
-# 04-fix-sum4.sh -- fill in the EBOOT boot-time SUM4 checksum, using the stock
-# EBOOT itself (in the qemu-clarion emulator) as the checksum oracle.
+# 04-fix-sum4.sh -- fill in the EBOOT boot-time SUM4 checksum, then PROVE that the
+# image still boots a recovery card before calling it flashable.
 #
-# Why: the stock EBOOT verifies a "SUM4" checksum over the NK2 region before it
-# boots. A bad value gives "[ERROR]N1-00000202 / Flash error" and no boot. The
-# checksum is a non-trivial WinCE-ROM sum we don't yet compute offline, so we let
-# the real EBOOT compute it for us:
-#   pass 1: boot once, scrape the EBOOT's reported  Sum(... C=XXXXXXXX)  from serial
-#   pass 2: write C into region+0x84 -> the EBOOT now agrees -> Linux boots
+# The stock EBOOT verifies a "SUM4" checksum over the OS region. We don't compute it
+# offline, so the EBOOT itself (in the qemu-clarion emulator) is the oracle.
 #
-#   Usage:  QEMU=/path/to/qemu-clarion scripts/04-fix-sum4.sh
-#   Output: build/nand-linux.bin     <-- THE FLASHABLE IMAGE
+#   Usage:  QEMU=/path/to/qemu-clarion STOCK=/path/to/stock-nand.bin \
+#           RECOVERY_SD=/path/to/LeafSDTools.img  scripts/04-fix-sum4.sh
+#   Output: build/nand-linux.bin     (only written if EVERY check passes)
 #
-# Needs: a built qemu-clarion (https://github.com/Lloir/qemu-clarion) with the
-# clarion-qy8 machine. Set QEMU to its checkout (that contains ./build/qemu-system-arm).
+# The emulator always runs on throwaway snapshots. It must never open the image for
+# writing: an emulated unit changes its own flash, and an earlier version of this
+# script shipped an image whose recovery block had been erased that way. That image
+# bricked a real QY8252NF.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
 QEMU="${QEMU:?set QEMU=/path/to/qemu-clarion checkout}"
-IMG="$HERE/build/nand-linux-unchecked.bin"
-OUT="$HERE/build/nand-linux.bin"
-[ -f "$IMG" ] || { echo "run scripts/03-pack-nand.sh first"; exit 1; }
+STOCK="${STOCK:?set STOCK=/path/to/your stock NAND dump}"
+RECOVERY_SD="${RECOVERY_SD:?set RECOVERY_SD=/path/to/LeafSDTools card image (recovery must be proven)}"
+BOARD="${BOARD:-ze0}"
+SECS="${BOOT_SECS:-45}"
+B="$HERE/build"
+IMG="$B/nand-linux-unchecked.bin"
+OUT="$B/nand-linux.bin"
+GUARD="$HERE/scripts/lib/nand_guard.py"
 QBIN="$QEMU/build/qemu-system-arm"
-[ -x "$QBIN" ] || { echo "no $QBIN -- build qemu-clarion first"; exit 1; }
-REGION_SUM_OFF=$((0x1C0084))
+[ -f "$IMG" ]         || { echo "run scripts/03-pack-nand.sh first"; exit 1; }
+[ -x "$QBIN" ]        || { echo "no $QBIN -- build qemu-clarion first"; exit 1; }
+[ -f "$RECOVERY_SD" ] || { echo "no such card image: $RECOVERY_SD"; exit 1; }
 
-cp "$IMG" "$OUT"
-run_eboot () {  # $1 = serial logfile
-  timeout "${BOOT_SECS:-25}" "$QBIN" -M clarion-qy8,board=ze1,dipsw=1,du-dotclk=33333333 \
-    -drive if=pflash,format=raw,file="$OUT" \
-    ${SD:+-drive if=sd,format=raw,file="$SD",snapshot=on} \
-    ${GLPLUGIN:+-plugin "$GLPLUGIN"} \
-    -display none -serial file:"$1" >/dev/null 2>&1 || true
+# A failed run must not leave an older image behind that looks flashable.
+rm -f "$OUT" "$OUT.sha256"
+WORK="$(mktemp -d "$B/check.XXXXXX")"
+trap 'rm -rf "$WORK"' EXIT
+CAND="$WORK/candidate.bin"
+cp "$IMG" "$CAND"; chmod u+w "$CAND"
+
+fail () { echo "REFUSED: $*" >&2; echo "No flashable image was written." >&2; exit 1; }
+
+# boot <name> <dipsw> <stop-pattern> [card] : serial log goes to build/check-<name>.log
+boot () {
+  local log="$B/check-$1.log" sd=() pid i
+  [ -z "${4:-}" ] || sd=(-drive "if=sd,index=0,format=raw,file=$4,snapshot=on")
+  : > "$log"
+  timeout -k 3 "$SECS" "$QBIN" -M "clarion-qy8,board=$BOARD,dipsw=$2,du-dotclk=33333333" \
+    -drive "if=pflash,format=raw,file=$CAND,snapshot=on" "${sd[@]}" \
+    -display none -serial "file:$log" >"$WORK/$1.qemu" 2>&1 &
+  pid=$!
+  for ((i = 0; i < SECS; i++)); do
+    kill -0 "$pid" 2>/dev/null || break
+    if grep -aqE "$3" "$log"; then sleep 1; break; fi
+    sleep 1
+  done
+  kill "$pid" 2>/dev/null || true
+  wait "$pid" 2>/dev/null || true
 }
 
-echo ">> pass 1: asking the stock EBOOT to compute the SUM4 ..."
-run_eboot "$HERE/build/sum4-pass1.log"
-C=$(grep -oiE 'C=[0-9A-Fa-f]+' "$HERE/build/sum4-pass1.log" | head -1 | cut -d= -f2)
-[ -n "${C:-}" ] || { echo "could not read EBOOT Sum(C=...) -- see build/sum4-pass1.log"; exit 1; }
-echo "   EBOOT computed SUM4 = 0x$C"
+python3 "$GUARD" --stock "$STOCK" --image "$CAND" --final || fail "packed image is unsafe"
 
-python3 - "$OUT" "$REGION_SUM_OFF" "$C" <<'PY'
-import struct,sys
-f,off,c=sys.argv[1],int(sys.argv[2]),int(sys.argv[3],16)
-b=bytearray(open(f,'rb').read()); struct.pack_into('<I',b,off,c); open(f,'wb').write(b)
+echo ">> asking the stock EBOOT for the SUM4 (no card, throwaway snapshot) ..."
+boot sum4 1 'Sum\(F=[0-9A-Fa-f]+ : C=[0-9A-Fa-f]+\)'
+C=$(grep -aoE 'C=[0-9A-Fa-f]+\)' "$B/check-sum4.log" | tail -1 | tr -d 'C=)' || true)
+[ -n "$C" ] || fail "no Sum(... C=...) from the EBOOT, see build/check-sum4.log"
+echo "   SUM4 = 0x$C"
+python3 - "$CAND" "$C" <<'PY'
+import struct, sys
+with open(sys.argv[1], "r+b") as f:
+    f.seek(0x1C0084); f.write(struct.pack("<I", int(sys.argv[2], 16)))
 PY
+BEFORE=$(sha256sum < "$CAND")
 
-echo ">> pass 2: verifying it boots Linux ..."
-run_eboot "$HERE/build/sum4-pass2.log"
-if grep -qiE 'Booting Linux|USERSPACE-OK' "$HERE/build/sum4-pass2.log"; then
-  echo "OK -- $OUT is flashable (EBOOT -> mainline Linux)."
-else
-  echo "WARNING: did not see 'Booting Linux' in pass 2 -- check build/sum4-pass2.log"
-fi
-echo
-echo "FLASHABLE IMAGE: $OUT"
+# SD cards must be a power-of-two size in QEMU; pad sparse copies, never the original.
+cp --sparse=always "$RECOVERY_SD" "$WORK/recovery.img"; chmod u+w "$WORK/recovery.img"
+want=$((4 << 30)); have=$(stat -c %s "$WORK/recovery.img")
+while [ "$want" -lt "$have" ]; do want=$((want * 2)); done
+truncate -s "$want" "$WORK/recovery.img"
+truncate -s 4G "$WORK/blank.img"
+
+echo ">> checking Linux boot and SD recovery (three boots at once) ..."
+boot nocard   7 'USERSPACE-OK' &
+boot blank    7 'USERSPACE-OK' "$WORK/blank.img" &
+boot recovery 7 'Booting Linux|>>Load:' "$WORK/recovery.img" &
+wait
+
+grep -aq 'USERSPACE-OK' "$B/check-nocard.log" || fail "Linux did not boot without a card"
+grep -aq 'USERSPACE-OK' "$B/check-blank.log"  || fail "Linux did not boot with an ordinary card"
+grep -aq 'BMF=5a' "$B/check-recovery.log" && grep -aq '>>Load:' "$B/check-recovery.log" \
+  || fail "the recovery card did NOT boot -- flashing this could brick the unit"
+! grep -aq 'Booting Linux' "$B/check-recovery.log" || fail "the recovery card was ignored"
+[ "$BEFORE" = "$(sha256sum < "$CAND")" ] || fail "the emulator modified the image"
+python3 "$GUARD" --stock "$STOCK" --image "$CAND" --final || fail "final image is unsafe"
+
+mv "$CAND" "$OUT"
+( cd "$B" && sha256sum nand-linux.bin > nand-linux.bin.sha256 )
+cat <<TXT
+
+PASSED IN THE EMULATOR: $OUT
+  Boot Linux from the SD card first (nothing gets flashed): see QUICKSTART "Safer".
+  If you do flash it, do NOT press Exit Update in LeafSDTools afterwards. That clears
+  the recovery flag, and Linux cannot set it again. Just switch the unit off.
+TXT

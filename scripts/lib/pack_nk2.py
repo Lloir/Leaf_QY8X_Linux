@@ -22,6 +22,9 @@ It never modifies the input dump; it writes a new file.
 """
 import argparse, struct, sys, os
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import nand_guard
+
 REGION      = 0x1C0000     # NK2 region offset in the 64 MiB NAND dump
 SHIM_OFF    = 0x1000       # shim entry   (EBOOT jumps here  = RAM 0x08001000)
 KERNEL_OFF  = 0x4000       # zImage+dtb   (shim branches here = RAM 0x08004000)
@@ -39,11 +42,19 @@ def main():
     a = ap.parse_args()
 
     nand   = bytearray(open(a.nand,   "rb").read())
+    stock  = bytes(nand)
     shim   = open(a.shim,   "rb").read()
     kernel = open(a.kernel, "rb").read()
 
-    if len(nand) < REGION + REGION_CAP:
-        sys.exit(f"error: NAND dump is only {len(nand)} bytes; expected a full ~64 MiB dump")
+    if len(nand) != nand_guard.NAND_SIZE:
+        sys.exit(f"error: NAND dump is {len(nand)} bytes; expected a full 64 MiB dump")
+    problem = nand_guard.veup_problem(nand)
+    if problem:
+        sys.exit(f"error: {problem}.\n"
+                 "Linux built on this dump would lock you out of SD recovery. Take a fresh\n"
+                 "dump with LeafSDTools (Read NAND), before using Exit Update.")
+    if len(shim) > KERNEL_OFF - SHIM_OFF:
+        sys.exit("error: shim is too big and would overlap the kernel")
 
     payload_end = KERNEL_OFF + len(kernel)
     size = (payload_end + 0xFFF) & ~0xFFF          # round up to a page
@@ -56,6 +67,10 @@ def main():
     assert nand[REGION+SUM4_MAGIC:REGION+SUM4_MAGIC+4] == b"SUM4", \
         "SUM4 magic not found at region+0x80 -- is this a Leaf QY8X NAND dump?"
     struct.pack_into("<I", nand, REGION+SUM4_SIZE, size)
+
+    bad = nand_guard.check(stock, nand, final=True)
+    if bad:
+        sys.exit("error: refusing to write an unsafe image:\n  " + "\n  ".join(bad))
 
     open(a.out, "wb").write(nand)
     print(f"packed: shim={len(shim)}B kernel={len(kernel)}B region_size=0x{size:x}")

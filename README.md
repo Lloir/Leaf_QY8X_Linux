@@ -13,7 +13,7 @@ emulator — so the car never has to come apart to iterate.
 ## Status
 
 All "working" items are validated in the [`qemu-clarion`](https://github.com/Lloir/qemu-clarion)
-emulator (R8A7778 board model); nothing has been flashed to a physical unit yet.
+emulator (R8A7778 board model); flashing a physical QY8252NF bricked it (see **Flashing**).
 
 ### ✅ Working
 
@@ -67,9 +67,18 @@ emulator (R8A7778 board model); nothing has been flashed to a physical unit yet.
 
 ## Flashing (real hardware)
 
-> ⚠️ Flashing is at your own risk. Keep your **stock NAND backup** (`nand_<prodid>_<serial>.bin`,
-> exactly as LeafSDTools dumps it) — that's your recovery image. "ALL OS" preserves the bootloader
-> (NAND blocks 0–2), so a bad OS flash is recoverable by reflashing the stock dump.
+> 🛑 **This has bricked a real QY8252NF.** The bootloader only starts a recovery card while the
+> 512-byte `VEUP` block at NAND `0x100000` is valid and its flag (`0x100010`) is `0x5A`. An earlier
+> version of this pipeline shipped an image with that block erased, so the unit ignored every SD
+> card. Leaving the bootloader blocks alone is **not** enough to make a bad flash recoverable.
+> **Images built before the `nand_guard.py` check existed must not be flashed.**
+>
+> Linux from flash has never been confirmed on a real unit. Everything here is emulator-tested only.
+>
+> **Safer:** boot Linux from the SD card with
+> [leaf-hu-linux](https://github.com/alexpalyan/leaf-hu-linux), which runs from RAM and leaves the
+> stock OS in place. Only consider flashing once that works on your unit. Keep your **stock NAND
+> backup** (`nand_<prodid>_<serial>.bin`, exactly as LeafSDTools dumps it).
 
 **How the boot works (so the method makes sense):** the stock bootloader is a standard WinCE **EBOOT**.
 At power-on it copies the **NK2** region (NAND `0x1c0000`) verbatim to RAM `0x08000000`, verifies a
@@ -78,7 +87,8 @@ size `+0x88`), then — with **MMU and caches off** — jumps to the OS entry at
 that: put a tiny ARM **boot-shim** at the entry and a `zImage` (with **appended DTB**) right after it,
 inside the NK2 region, and fix the `SUM4`. EBOOT then launches Linux exactly as it would WinCE.
 
-**1. Build the flashable image** (offline — no device needed), starting from *your unit's own* stock
+**1. Build the image with the scripts in [QUICKSTART.md](QUICKSTART.md), not by hand** — they refuse to
+output an image that a recovery card can't rescue. What they do, starting from *your unit's own* stock
 NAND dump so the bootloader and every other region are preserved:
 - In the NK2 region (NAND `0x1c0000`): write `boot/shim/leaf-boot-shim.S` (assembled) at `+0x1000`
   (over `nk.exe`'s entry), and `cat zImage boot.dtb` at `+0x4000`.
@@ -92,14 +102,19 @@ NAND dump so the bootloader and every other region are preserved:
 **2. Flash on the unit** (via the stock SD updater, no JTAG):
 1. Copy `nand_<prodid>_<serial>.bin` to `\SystemSD\` on the SD card.
 2. Boot the unit into **LeafSDTools Update Mode**.
-3. **Write NAND → ALL OS → START.** (Writes blocks `0x3..0x1fc`; **skips the bootloader** → recoverable.)
-4. Reboot. EBOOT loads the hijacked NK2 and boots Linux.
+3. **Write NAND → ALL OS → START.** (Writes blocks `0x3..0x1fc`, which
+   includes the `VEUP` recovery block.)
+4. **Do not press Exit Update.** It clears the recovery flag, and Linux cannot set it again. Just switch
+   the unit off, take the card out and switch it on. EBOOT loads the hijacked NK2 and boots Linux.
 
 **3. Confirm / debug** (the unit has no accessible UART/JTAG): the init writes a boot log to the SD's
 FAT32 partition (`rootfs/leaf-sd-debug-init.sh` → `LEAF_BOOT.LOG` + full dmesg + heartbeat). Pull the
-SD and read it on any PC. If the SD stays empty, the failure was before Linux.
+SD and read it on any PC. An empty SD proves nothing: init can look for the card before it is ready.
 
-**Recovery:** reflash your stock `nand_<prodid>_<serial>.bin` via **Write NAND → ALL OS**.
+**Recovery:** with the flag armed, insert the LeafSDTools card, power on, and reflash your stock
+`nand_<prodid>_<serial>.bin` via **Write NAND → ALL OS**. If the flag is gone, the bootloader's factory
+mode (`dipsw=6`) still boots the card in the emulator. On hardware that needs a test pin grounded, and
+the pin is not confirmed for QY8.
 
 ## What it took (the interesting bits)
 
@@ -131,7 +146,8 @@ kernel/qy8_linux.config the exact validated kernel config
 scripts/01-build-kernel.sh   build slim zImage + embedded initramfs (in a container)
 scripts/02-build-shim.sh     assemble the 52-byte EBOOT boot shim
 scripts/03-pack-nand.sh      pack kernel+shim into a COPY of your stock NAND dump
-scripts/04-fix-sum4.sh       fill the EBOOT SUM4 checksum -> flashable image
+scripts/04-fix-sum4.sh       fill the EBOOT SUM4 checksum, prove SD recovery still works
+scripts/lib/nand_guard.py    refuses images that would lock out SD recovery
 scripts/lib/pack_nk2.py      the NK2-region packer (does the real work)
 scripts/android-auto/        Android Auto (aasdk/openauto) build scripts
 boot/                  prebuilt zImage, appended/standalone DTBs, boot shim
@@ -153,8 +169,9 @@ clean checkout to a flashable image. In short:
 scripts/01-build-kernel.sh                         # build the kernel
 scripts/02-build-shim.sh                           # build the boot shim
 scripts/03-pack-nand.sh  /path/to/stock-nand.bin   # pack into a copy of your NAND
-QEMU=/path/to/qemu-clarion  scripts/04-fix-sum4.sh # checksum -> build/nand-linux.bin
-# then flash build/nand-linux.bin with LeafSDTools -> Write NAND -> ALL OS
+QEMU=/path/to/qemu-clarion STOCK=/path/to/stock-nand.bin RECOVERY_SD=/path/to/LeafSDTools.img \
+  scripts/04-fix-sum4.sh                           # checksum + recovery test -> build/nand-linux.bin
+# read "Flashing" above before putting this on a real unit
 ```
 
 You supply your own `stock-nand.bin` (dump it from your unit — it's also your

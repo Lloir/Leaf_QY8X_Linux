@@ -4,3 +4,4 @@
 !boot/*.dtb
 /tmp/
 /build/
+__pycache__/
