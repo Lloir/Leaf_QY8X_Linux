@@ -21,6 +21,8 @@ scripts/04-fix-sum4.sh, which uses the emulator's own EBOOT as an oracle).
 It never modifies the input dump; it writes a new file.
 """
 import argparse, struct, sys, os
+from pathlib import Path
+from tempfile import NamedTemporaryFile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import nand_guard
@@ -33,6 +35,26 @@ SUM4_VALUE  = 0x84         # checksum word
 SUM4_SIZE   = 0x88         # size word
 REGION_CAP  = 0x900000     # EBOOT refuses a region larger than ~9 MiB (N1-00000201)
 
+
+def write_image(out, stock, image):
+    if out.is_symlink() or (out.exists() and not out.is_file()):
+        raise OSError("output must be a regular file, not a symlink")
+    if out.exists() and out.samefile(stock):
+        raise OSError("output must not refer to the stock NAND dump")
+
+    temp = None
+    try:
+        with NamedTemporaryFile(dir=out.parent, prefix=f".{out.name}.", delete=False) as f:
+            temp = Path(f.name)
+            f.write(image)
+            f.flush()
+            os.fsync(f.fileno())
+        temp.replace(out)
+    finally:
+        if temp is not None:
+            temp.unlink(missing_ok=True)
+
+
 def main():
     ap = argparse.ArgumentParser(description="Pack mainline Linux into the stock NK2 region.")
     ap.add_argument("--nand",   required=True, help="stock 64 MiB NAND dump (read-only input)")
@@ -41,10 +63,30 @@ def main():
     ap.add_argument("--out",    required=True, help="output NAND image (needs SUM4 fix next)")
     a = ap.parse_args()
 
-    nand   = bytearray(open(a.nand,   "rb").read())
-    stock  = bytes(nand)
-    shim   = open(a.shim,   "rb").read()
-    kernel = open(a.kernel, "rb").read()
+    try:
+        nand = bytearray(open(a.nand, "rb").read())
+    except FileNotFoundError:
+        sys.exit(f"error: NAND dump not found: {a.nand}")
+    except IOError as e:
+        sys.exit(f"error: cannot read NAND dump: {e}")
+    except MemoryError:
+        sys.exit("error: NAND dump too large (insufficient memory)")
+
+    stock = bytes(nand)
+
+    try:
+        shim = open(a.shim, "rb").read()
+    except FileNotFoundError:
+        sys.exit(f"error: shim not found: {a.shim}")
+    except IOError as e:
+        sys.exit(f"error: cannot read shim: {e}")
+
+    try:
+        kernel = open(a.kernel, "rb").read()
+    except FileNotFoundError:
+        sys.exit(f"error: kernel not found: {a.kernel}")
+    except IOError as e:
+        sys.exit(f"error: cannot read kernel: {e}")
 
     if len(nand) != nand_guard.NAND_SIZE:
         sys.exit(f"error: NAND dump is {len(nand)} bytes; expected a full 64 MiB dump")
@@ -64,15 +106,21 @@ def main():
 
     nand[REGION+SHIM_OFF   : REGION+SHIM_OFF  +len(shim)]   = shim
     nand[REGION+KERNEL_OFF : REGION+KERNEL_OFF+len(kernel)] = kernel
-    assert nand[REGION+SUM4_MAGIC:REGION+SUM4_MAGIC+4] == b"SUM4", \
-        "SUM4 magic not found at region+0x80 -- is this a Leaf QY8X NAND dump?"
+
+    if nand[REGION+SUM4_MAGIC:REGION+SUM4_MAGIC+4] != b"SUM4":
+        sys.exit("error: SUM4 magic not found at region+0x80 -- is this a Leaf QY8X NAND dump?")
+
     struct.pack_into("<I", nand, REGION+SUM4_SIZE, size)
 
     bad = nand_guard.check(stock, nand, final=True)
     if bad:
         sys.exit("error: refusing to write an unsafe image:\n  " + "\n  ".join(bad))
 
-    open(a.out, "wb").write(nand)
+    try:
+        write_image(Path(a.out), Path(a.nand), nand)
+    except IOError as e:
+        sys.exit(f"error: cannot write {a.out}: {e}")
+
     print(f"packed: shim={len(shim)}B kernel={len(kernel)}B region_size=0x{size:x}")
     print(f"wrote {a.out}  ({len(nand)} bytes)")
     print("next: run scripts/04-fix-sum4.sh to fill in the SUM4 checksum (makes it bootable)")
