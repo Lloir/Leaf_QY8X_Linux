@@ -12,8 +12,8 @@ emulator — so the car never has to come apart to iterate.
 
 ## Status
 
-All "working" items are validated in the [`qemu-clarion`](https://github.com/Lloir/qemu-clarion)
-emulator (R8A7778 board model); flashing a physical QY8252NF bricked it (see **Flashing**).
+The "working" items below refer to emulator bring-up builds, not necessarily
+the slim Quickstart image. Flashing a physical QY8252NF bricked it (see **Flashing**).
 
 ### ✅ Working
 
@@ -32,10 +32,8 @@ emulator (R8A7778 board model); flashing a physical QY8252NF bricked it (see **F
   `btusb`; BlueZ userspace runs and registers a controller. (Binding the QY8's *actual* BT chip is a
   hardware-ID step.)
 - **SD config/data** — FAT32 / `vfat`
-- **Real-hardware boot path — mainline Linux boots via the *unmodified stock WinCE EBOOT*** (validated
-  in the emulator, end-to-end). The stock bootloader loads a hijacked NK2 region, verifies its `SUM4`
-  checksum, and jumps straight into `zImage` → `Booting Linux … Machine model: bockw … console [ttySC0]`.
-  No bootloader replacement; flashable with the stock SD updater. See **Flashing** below + `docs/REALHW_BOOT_FLASH_PLAN.md`.
+- **Stock WinCE EBOOT handoff** — mainline Linux boots via the unmodified stock bootloader
+  in the emulator. Boot from NAND and recovery on a physical unit are still unverified.
 
 ### 🟡 Semi-working / in progress
 
@@ -52,11 +50,6 @@ emulator (R8A7778 board model); flashing a physical QY8252NF bricked it (see **F
   if/when frames flow. See `docs/ANDROID_AUTO.md`.
 - **360 / Around-View-Monitor** — the video *surface* works (`/dev/video0`); real camera input on
   hardware will use `rcar-vin` (r8a7778 is in-tree) fed by the car's AVM ECU.
-- **Real-hardware flashing** — path fully reverse-engineered (flash via the stock *LeafSDTools*
-  "Write NAND → ALL OS", which has no checksum gate and preserves the bootloader; and the encrypted
-  `UPDATE.DAT` package cipher + per-region checksums are already cracked). Still **not bootable on
-  hardware**: the EBOOT→Linux handoff (how the stock bootloader enters the OS image) is not yet
-  implemented — likely a small chainload shim. See `docs/REALHW_BOOT_FLASH_PLAN.md`.
 
 ### ⬜ Not working / not started
 
@@ -87,8 +80,8 @@ size `+0x88`), then — with **MMU and caches off** — jumps to the OS entry at
 that: put a tiny ARM **boot-shim** at the entry and a `zImage` (with **appended DTB**) right after it,
 inside the NK2 region, and fix the `SUM4`. EBOOT then launches Linux exactly as it would WinCE.
 
-**1. Build the image with the scripts in [QUICKSTART.md](QUICKSTART.md), not by hand** — they refuse to
-output an image that a recovery card can't rescue. What they do, starting from *your unit's own* stock
+**1. Build the image with the scripts in [QUICKSTART.md](QUICKSTART.md), not by hand** — the final image
+is only produced after the recovery card starts in the emulator. They start from *your unit's own* stock
 NAND dump so the bootloader and every other region are preserved:
 - In the NK2 region (NAND `0x1c0000`): write `boot/shim/leaf-boot-shim.S` (assembled) at `+0x1000`
   (over `nk.exe`'s entry), and `cat zImage boot.dtb` at `+0x4000`.
@@ -105,11 +98,13 @@ NAND dump so the bootloader and every other region are preserved:
 3. **Write NAND → ALL OS → START.** (Writes blocks `0x3..0x1fc`, which
    includes the `VEUP` recovery block.)
 4. **Do not press Exit Update.** It clears the recovery flag, and Linux cannot set it again. Just switch
-   the unit off, take the card out and switch it on. EBOOT loads the hijacked NK2 and boots Linux.
+   the unit off, take the card out and switch it on. This boots Linux in the emulator; physical
+   behavior is unverified.
 
 **3. Confirm / debug** (the unit has no accessible UART/JTAG): the init writes a boot log to the SD's
-FAT32 partition (`rootfs/leaf-sd-debug-init.sh` → `LEAF_BOOT.LOG` + full dmesg + heartbeat). Pull the
-SD and read it on any PC. An empty SD proves nothing: init can look for the card before it is ready.
+FAT32 partition (`rootfs/sd-boot-log.sh` → `LEAF_BOOT.LOG` with kernel version, uptime, and `dmesg`).
+Init retries for up to five seconds and reports a mount failure on the console. Check for a new log
+entry on the card; a missing entry does not indicate whether Linux booted.
 
 **Recovery:** with the flag armed, insert the LeafSDTools card, power on, and reflash your stock
 `nand_<prodid>_<serial>.bin` via **Write NAND → ALL OS**. If the flag is gone, the bootloader's factory
@@ -141,8 +136,8 @@ Gen4 touch-report layout to what `cyttsp4` parses — after which taps arrive as
 ## Layout
 
 ```
-QUICKSTART.md          >>> START HERE: clean checkout -> flashable image, step by step
-kernel/qy8_linux.config the exact validated kernel config
+QUICKSTART.md          >>> START HERE: clean checkout -> emulator-checked image
+kernel/qy8_linux.config configuration for the slim NAND boot build
 scripts/01-build-kernel.sh   build slim zImage + embedded initramfs (in a container)
 scripts/02-build-shim.sh     assemble the 52-byte EBOOT boot shim
 scripts/03-pack-nand.sh      pack kernel+shim into a COPY of your stock NAND dump
@@ -155,15 +150,15 @@ patches/kernel/        mainline 6.6.63 patches (SCIF regshift, cyttsp4 DT suppor
 patches/qemu-clarion/  emulator patches (DU auto-init, SCIF regshift env, TTSP heartbeat)
 patches/aasdk/         Android Auto SSL/hotplug fixes
 rootfs/                initramfs init (mounts SD, writes LEAF_BOOT.LOG) + busybox notes
-dts/qy8.dts            device tree source (memory, SCIF console, simplefb, touch, USB)
+dts/qy8-boot.dts       stock EBOOT boot device tree (extends dts/qy8.dts)
 docs/                  boot recipe, flash plan, Android Auto, root-cause write-ups
 images/                screenshots
 ```
 
 ## Quick start
 
-**→ Follow [`QUICKSTART.md`](QUICKSTART.md)** for the full, reproducible path from a
-clean checkout to a flashable image. In short:
+**→ Follow [`QUICKSTART.md`](QUICKSTART.md)** to build and check an image in the emulator.
+In short:
 
 ```sh
 scripts/01-build-kernel.sh                         # build the kernel

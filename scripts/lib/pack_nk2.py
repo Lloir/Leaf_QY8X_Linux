@@ -21,6 +21,8 @@ scripts/04-fix-sum4.sh, which uses the emulator's own EBOOT as an oracle).
 It never modifies the input dump; it writes a new file.
 """
 import argparse, struct, sys, os
+from pathlib import Path
+from tempfile import NamedTemporaryFile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import nand_guard
@@ -32,6 +34,26 @@ SUM4_MAGIC  = 0x80         # "SUM4" magic, relative to REGION
 SUM4_VALUE  = 0x84         # checksum word
 SUM4_SIZE   = 0x88         # size word
 REGION_CAP  = 0x900000     # EBOOT refuses a region larger than ~9 MiB (N1-00000201)
+
+
+def write_image(out, stock, image):
+    if out.is_symlink() or (out.exists() and not out.is_file()):
+        raise OSError("output must be a regular file, not a symlink")
+    if out.exists() and out.samefile(stock):
+        raise OSError("output must not refer to the stock NAND dump")
+
+    temp = None
+    try:
+        with NamedTemporaryFile(dir=out.parent, prefix=f".{out.name}.", delete=False) as f:
+            temp = Path(f.name)
+            f.write(image)
+            f.flush()
+            os.fsync(f.fileno())
+        temp.replace(out)
+    finally:
+        if temp is not None:
+            temp.unlink(missing_ok=True)
+
 
 def main():
     ap = argparse.ArgumentParser(description="Pack mainline Linux into the stock NK2 region.")
@@ -95,10 +117,9 @@ def main():
         sys.exit("error: refusing to write an unsafe image:\n  " + "\n  ".join(bad))
 
     try:
-        with open(a.out, "wb") as f:
-            f.write(nand)
+        write_image(Path(a.out), Path(a.nand), nand)
     except IOError as e:
-        sys.exit(f"error: cannot write output file: {e}")
+        sys.exit(f"error: cannot write {a.out}: {e}")
 
     print(f"packed: shim={len(shim)}B kernel={len(kernel)}B region_size=0x{size:x}")
     print(f"wrote {a.out}  ({len(nand)} bytes)")

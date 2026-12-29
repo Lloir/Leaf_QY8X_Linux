@@ -1,0 +1,65 @@
+/include/ "qy8.dts"
+
+/ {
+	/delete-node/ memory@40000000;
+
+	memory@8000000 {
+		device_type = "memory";
+		reg = <0x08000000 0x08000000>;
+	};
+
+	chosen {
+		bootargs = "console=ttySC0,115200 rdinit=/init";
+	};
+
+	framebuffer@40000000 {
+		compatible = "simple-framebuffer";
+		reg = <0x40000000 0x177000>;
+		width = <800>;
+		height = <480>;
+		stride = <3200>;
+		format = "x8r8g8b8";
+		status = "okay";
+	};
+
+	ehci@ffe70000 {
+		compatible = "generic-ehci";
+		reg = <0xffe70000 0x100>;
+		interrupts = <0 0x2c 4>;
+	};
+
+	ohci@ffe70400 {
+		compatible = "generic-ohci";
+		reg = <0xffe70400 0x100>;
+		interrupts = <0 0x2c 4>;
+	};
+};
+
+&{/interrupt-controller@fe78001c} {
+	status = "disabled";
+};
+
+&{/serial@ffe40000} {
+	status = "disabled";
+};
+
+&{/serial@ffe43000} {
+	status = "okay";
+};
+
+&{/gpio@ffc44000} {
+	phandle = <0x1b>;
+};
+
+&{/i2c@ffc73000} {
+	status = "okay";
+
+	touchscreen@24 {
+		compatible = "cypress,cyttsp4";
+		reg = <0x24>;
+		reset-gpios = <0x1b 10 1>;
+		irq-gpios = <0x1b 11 1>;
+		interrupt-parent = <0x1b>;
+		interrupts = <11 2>;
+	};
+};

@@ -7,13 +7,16 @@
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
 ENGINE="${ENGINE:-$(command -v podman || command -v docker)}"
+[ -n "$ENGINE" ] || { echo "need podman or docker"; exit 1; }
 mkdir -p "$HERE/build"
-"$ENGINE" run --rm -v "$HERE":/src docker.io/library/debian:stable bash -euo pipefail -c '
+"$ENGINE" run --rm --security-opt label=disable \
+  -v "$HERE:/src:ro" -v "$HERE/build:/out" \
+  docker.io/library/debian:bookworm-slim bash -euo pipefail -c '
   export DEBIAN_FRONTEND=noninteractive
-  apt-get update -qq && apt-get install -y -qq gcc-arm-linux-gnueabihf binutils-arm-linux-gnueabihf >/dev/null
+  apt-get update -qq && apt-get install -y -qq binutils-arm-linux-gnueabihf >/dev/null
   cd /tmp
   arm-linux-gnueabihf-as /src/boot/shim/leaf-boot-shim.S -o shim.o
-  arm-linux-gnueabihf-objcopy -O binary shim.o /src/build/shim.bin
-  echo "shim: $(wc -c < /src/build/shim.bin) bytes"
+  arm-linux-gnueabihf-objcopy -O binary shim.o /out/shim.bin
+  echo "shim: $(wc -c < /out/shim.bin) bytes"
 '
 echo "built: $HERE/build/shim.bin"

@@ -1,9 +1,7 @@
 # QUICKSTART — mainline Linux on the Nissan Leaf head unit
 
-This takes you from a clean checkout to a **flashable NAND image that boots mainline
-Linux on the QY8X head unit via the stock bootloader** — no soldering, no JTAG, no
-bootloader replacement. Every step was validated end-to-end in the `qemu-clarion`
-emulator.
+This takes you from a clean checkout to a **NAND image checked in the `qemu-clarion`
+emulator**. Boot and recovery on a physical unit are unverified.
 
 > 🛑 **This has bricked a real QY8252NF.** The bootloader only starts a recovery card while the
 > 512-byte `VEUP` block at NAND `0x100000` is valid and its flag (`0x100010`) is `0x5A`. An earlier
@@ -58,10 +56,12 @@ Call it e.g. `stock-nand.bin`.
 scripts/01-build-kernel.sh
 ```
 
-Fetches Linux 6.6.63, applies the validated config (`kernel/qy8_linux.config`),
-embeds the busybox initramfs from `rootfs/`, and produces:
+Fetches Linux 6.6.63 and applies the QY8 kernel patch and slim config. It
+embeds a static ARM BusyBox and `/init`, and builds the boot device tree from
+`dts/qy8-boot.dts`. It produces:
 
-* `build/zImage` — the slim kernel (~6.6 MiB, fits the bootloader's region cap)
+* `build/zImage` — the slim kernel
+* `build/qy8-boot.dtb` — the compiled boot device tree
 * `build/zImage-dtb` — kernel **with the device tree appended** (what gets flashed)
 
 ## Step 2 — build the boot shim
@@ -80,7 +80,7 @@ scripts/03-pack-nand.sh  /path/to/stock-nand.bin
 # -> build/nand-linux-unchecked.bin   (your dump is NOT modified)
 ```
 
-## Step 4 — fix the checksum → flashable image
+## Step 4 — fix the checksum and check the image in the emulator
 
 ```bash
 QEMU=/path/to/qemu-clarion \
@@ -106,8 +106,8 @@ computes, writes it into the image, then refuses to output anything unless, in t
    (ALL OS writes blocks `3..0x1FC`, which includes the `VEUP` recovery block.)
 3. **Do NOT press Exit Update.** It clears the recovery flag, and Linux cannot set it again. Just switch
    the unit off.
-4. Take the card out and switch the unit on. The stock EBOOT loads the region and jumps into Linux.
-   With the flag armed, putting the LeafSDTools card back in and powering on should start LeafSDTools.
+4. Take the card out and switch the unit on. The emulator boots Linux this way; a physical
+   unit has not been confirmed to boot or recover this way.
 
 > **About the "checksum verify" in LeafSDTools:** a full decompile of
 > `main_PRGUpdate.exe` found **no content checksum** in the ALL-OS write path — the
@@ -117,10 +117,10 @@ computes, writes it into the image, then refuses to output anything unless, in t
 
 ## Step 6 — confirm it booted (no serial needed)
 
-After flashing, `rootfs/init` mounts the SD card and writes **`LEAF_BOOT.LOG`** to it
-(kernel version, uptime, full `dmesg`). Pull the SD, read that file on any PC —
-that's your proof-of-boot on the real hardware. A missing log proves nothing: init can look for the
-card before it is ready.
+If Linux starts, `rootfs/init` retries mounting the FAT32 SD card for up to five seconds and
+appends to **`LEAF_BOOT.LOG`** (kernel version, uptime, full `dmesg`). A new entry confirms
+userspace started and wrote to the card. A missing entry is inconclusive. In the console log,
+`LEAF-LINUX-USERSPACE-OK` means init ran; `LEAF-LINUX-SD-LOG-OK` means the SD write succeeded.
 
 ---
 
@@ -144,5 +144,5 @@ Watch `build/check-nocard.log` — you should see `Booting Linux … LEAF-LINUX-
 * **Black screen / no boot** → insert the LeafSDTools card, power on, and re-flash your
   `stock-nand.bin` (step 0).
 * **The LeafSDTools card is ignored** → the recovery flag is gone. See **Recovery** in the README.
-* **Nothing on the SD log** → the kernel booted but couldn't mount the card; the unit
-  may still be up. This is the current edge of real-hardware bring-up.
+* **Nothing new in the SD log** → boot status is unknown; Linux may not have booted,
+  or SD logging may have failed.

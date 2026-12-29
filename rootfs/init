@@ -8,13 +8,7 @@ echo "=================================================="
 echo "  LEAF QY8252NF  -  mainline Linux booted via stock EBOOT"
 /bin/busybox uname -a
 /bin/busybox grep -E 'model|Hardware' /proc/cpuinfo
-# write a boot log to the SD FAT32 (real-HW debug: read it on any PC)
-mkdir -p /sd
-for d in /dev/mmcblk0p1 /dev/mmcblk1p1 /dev/mmcblk0 /dev/sda1 /dev/sda; do
-  /bin/busybox mount -t vfat "$d" /sd 2>/dev/null && { echo "  SD mounted: $d"; break; }
-done
-{ echo "==== LEAF-LINUX BOOT $(/bin/busybox uname -a)"; echo "uptime $(/bin/busybox cat /proc/uptime)"; /bin/busybox dmesg; } >> /sd/LEAF_BOOT.LOG 2>&1
-/bin/busybox sync
+/bin/busybox sh /sd-boot-log.sh /sd
 echo "  LEAF-LINUX-USERSPACE-OK"
 echo "=================================================="
 while true; do /bin/busybox sleep 3600; done
