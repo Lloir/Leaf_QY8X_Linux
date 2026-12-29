@@ -65,8 +65,20 @@ C=$(grep -aoE 'C=[0-9A-Fa-f]+\)' "$B/check-sum4.log" | tail -1 | tr -d 'C=)' || 
 echo "   SUM4 = 0x$C"
 python3 - "$CAND" "$C" <<'PY'
 import struct, sys
-with open(sys.argv[1], "r+b") as f:
-    f.seek(0x1C0084); f.write(struct.pack("<I", int(sys.argv[2], 16)))
+if len(sys.argv) < 3:
+    sys.exit("Error: missing arguments")
+try:
+    checksum = int(sys.argv[2], 16)
+except ValueError as e:
+    sys.exit(f"Error: invalid hex checksum '{sys.argv[2]}': {e}")
+if checksum > 0xFFFFFFFF:
+    sys.exit(f"Error: checksum 0x{checksum:x} exceeds 32-bit limit")
+try:
+    with open(sys.argv[1], "r+b") as f:
+        f.seek(0x1C0084)
+        f.write(struct.pack("<I", checksum))
+except IOError as e:
+    sys.exit(f"Error: cannot write to {sys.argv[1]}: {e}")
 PY
 BEFORE=$(sha256sum < "$CAND")
 
