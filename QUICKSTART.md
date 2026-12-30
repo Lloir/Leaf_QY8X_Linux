@@ -143,6 +143,6 @@ Watch `build/check-nocard.log` — you should see `Booting Linux … LEAF-LINUX-
 * **"N1-00000201"** → the region is too big (zImage > ~9 MiB). Slim the kernel.
 * **Black screen / no boot** → insert the LeafSDTools card, power on, and re-flash your
   `stock-nand.bin` (step 0).
-* **The LeafSDTools card is ignored** → the recovery flag is gone. See **Recovery** in the README.
+* **The LeafSDTools card is ignored** → the recovery flag is gone. See [docs/RECOVERY_K23.md](docs/RECOVERY_K23.md).
 * **Nothing on the SD log** → the kernel booted but couldn't mount the card; the unit
   may still be up. This is the current edge of real-hardware bring-up.

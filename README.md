@@ -112,9 +112,9 @@ FAT32 partition (`rootfs/leaf-sd-debug-init.sh` → `LEAF_BOOT.LOG` + full dmesg
 SD and read it on any PC. An empty SD proves nothing: init can look for the card before it is ready.
 
 **Recovery:** with the flag armed, insert the LeafSDTools card, power on, and reflash your stock
-`nand_<prodid>_<serial>.bin` via **Write NAND → ALL OS**. If the flag is gone, the bootloader's factory
-mode (`dipsw=6`) still boots the card in the emulator. On hardware that needs a test pin grounded, and
-the pin is not confirmed for QY8.
+`nand_<prodid>_<serial>.bin` via **Write NAND → ALL OS**. If the flag is gone and the
+unit ignores the card, ground test pin K23 at power-on: **[docs/RECOVERY_K23.md](docs/RECOVERY_K23.md)**.
+No soldering, confirmed on a real QY8252NF.
 
 ## What it took (the interesting bits)
 
