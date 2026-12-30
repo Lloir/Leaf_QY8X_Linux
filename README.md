@@ -5,6 +5,9 @@ Renesas **R-Car M1A / R8A7778**, ARM Cortex-A9, PowerVR SGX540), brought up and
 validated in the [`qemu-clarion`](https://github.com/Lloir/qemu-clarion) board
 emulator — so the car never has to come apart to iterate.
 
+> 🛟 **Bricked your head unit?** Black screen and it ignores the SD card? See
+> **[Recovering a bricked QY8252NF without soldering](docs/RECOVERY_K23.md)**. Confirmed on a real unit.
+
 ![Linux console on the Leaf dash](images/qy8-linux-display.png)
 
 *Mainline Linux 6.6.63 drawing its framebuffer console on the head unit's
@@ -13,7 +16,8 @@ emulator — so the car never has to come apart to iterate.
 ## Status
 
 All "working" items are validated in the [`qemu-clarion`](https://github.com/Lloir/qemu-clarion)
-emulator (R8A7778 board model); flashing a physical QY8252NF bricked it (see **Flashing**).
+emulator (R8A7778 board model); flashing a physical QY8252NF bricked it (see **Flashing**). That unit has since been
+[recovered](docs/RECOVERY_K23.md).
 
 ### ✅ Working
 
